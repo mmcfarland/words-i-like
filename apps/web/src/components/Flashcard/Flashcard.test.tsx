@@ -32,10 +32,10 @@ describe('flashcard', () => {
     expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('hides the tap hint once showHint is false', () => {
+  it('keeps the flip affordance on both faces', () => {
     const { rerender } = render(<Flashcard text="ephemeral" meanings={MEANINGS} flipped={false} onFlip={() => {}} />)
-    expect(screen.getByText('tap to flip')).toBeInTheDocument()
-    rerender(<Flashcard text="ephemeral" meanings={MEANINGS} flipped={false} showHint={false} onFlip={() => {}} />)
-    expect(screen.queryByText('tap to flip')).not.toBeInTheDocument()
+    expect(screen.getByText('Flip')).toBeVisible()
+    rerender(<Flashcard text="ephemeral" meanings={MEANINGS} flipped onFlip={() => {}} />)
+    expect(screen.getByText('Flip')).toBeVisible()
   })
 })

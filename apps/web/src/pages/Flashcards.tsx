@@ -1,6 +1,6 @@
 import type { Word } from '@words/shared'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Flashcard } from '../components/Flashcard'
 import { ListSelector } from '../components/ListSelector'
 import { listStore, wordStore } from '../db'
@@ -19,12 +19,14 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
   const [listWordIds, setListWordIds] = useState<Set<string> | null>(null)
   const [showListSelector, setShowListSelector] = useState(false)
   const [reshuffleKey, setReshuffleKey] = useState(0)
-  const [flipped, setFlipped] = useState(false)
-  const [hasFlipped, setHasFlipped] = useState(false)
+  const [flippedId, setFlippedId] = useState<string | null>(null)
   const [missedIds, setMissedIds] = useState<Set<string>>(() => new Set())
   const [replayIds, setReplayIds] = useState<Set<string> | null>(null)
   const { lists } = useLists()
   const prefersReducedMotion = useReducedMotion()
+  const swipeX = useMotionValue(0)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const settlingRef = useRef(false)
 
   useEffect(() => {
     wordStore.getAll().then((stored) => {
@@ -41,32 +43,66 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
     listStore.getWordIdsForList(listFilterId).then(ids => setListWordIds(new Set(ids)))
   }, [listFilterId])
 
-  const { current, index, total, isComplete, direction, hasPrev, next, prev, restart } = useFlashcardDeck(words, replayIds ?? listWordIds, reshuffleKey)
+  const { deck, current, index, total, isComplete, hasPrev, next, prev, restart } = useFlashcardDeck(words, replayIds ?? listWordIds, reshuffleKey)
   const activeListName = useMemo(() => lists.find(l => l.id === listFilterId)?.name ?? 'All Words', [lists, listFilterId])
+  const flipped = current !== null && flippedId === current.id
 
-  useEffect(() => {
-    setFlipped(false)
-  }, [current?.id])
+  const resetSwipe = useCallback(() => {
+    swipeX.jump(0)
+    settlingRef.current = false
+  }, [swipeX])
+  useEffect(() => resetSwipe, [resetSwipe])
 
   const handleNext = useCallback(() => {
-    setFlipped(false)
+    resetSwipe()
+    setFlippedId(null)
     next()
-  }, [next])
+  }, [next, resetSwipe])
   const handlePrev = useCallback(() => {
-    setFlipped(false)
+    resetSwipe()
+    setFlippedId(null)
     prev()
-  }, [prev])
+  }, [prev, resetSwipe])
   const handleRestart = useCallback(() => {
-    setFlipped(false)
+    resetSwipe()
+    setFlippedId(null)
     restart()
-  }, [restart])
+  }, [resetSwipe, restart])
   const handleReshuffle = useCallback(() => {
     setMissedIds(new Set())
     setReplayIds(null)
-    setFlipped(false)
-    restart()
+    handleRestart()
     setReshuffleKey(k => k + 1)
-  }, [restart])
+  }, [handleRestart])
+
+  const handleSwipeMove = useCallback((offset: number) => {
+    if (settlingRef.current)
+      return
+    swipeX.stop()
+    const width = trackRef.current?.offsetWidth ?? 0
+    const constrained = offset > 0 && !hasPrev ? offset * 0.2 : offset
+    swipeX.set(Math.max(-width, Math.min(width, constrained)))
+  }, [hasPrev, swipeX])
+
+  const handleSwipeEnd = useCallback((step: -1 | 0 | 1) => {
+    if (settlingRef.current)
+      return
+    if (step === 0 || (step === -1 && !hasPrev)) {
+      animate(swipeX, 0, { duration: 0.2, ease: 'easeOut' })
+      return
+    }
+    const track = trackRef.current
+    if (!track)
+      return
+    const neighbor = track.querySelector<HTMLElement>(`[data-card-offset="${step}"]`)
+    const target = neighbor ? -neighbor.offsetLeft : -track.offsetWidth
+    settlingRef.current = true
+    animate(swipeX, target, {
+      duration: 0.22,
+      ease: 'easeOut',
+      onComplete: step === 1 ? handleNext : handlePrev,
+    })
+  }, [handleNext, handlePrev, hasPrev, swipeX])
 
   const handleRate = (again: boolean) => {
     if (!current || !flipped)
@@ -94,25 +130,13 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
     handleReshuffle()
   }, [handleReshuffle])
 
-  const slide = prefersReducedMotion
-    ? {
-        initial: { opacity: 0 },
-        animate: { opacity: 1 },
-        exit: { opacity: 0 },
-        transition: { duration: 0.2 },
-      }
-    : {
-        custom: direction,
-        variants: {
-          enter: (dir: number) => ({ x: dir > 0 ? '105%' : '-105%', opacity: 0.5 }),
-          center: { x: '0%', opacity: 1 },
-          exit: (dir: number) => ({ x: dir > 0 ? '-105%' : '105%', opacity: 0.5 }),
-        },
-        initial: 'enter',
-        animate: 'center',
-        exit: 'exit',
-        transition: { x: { duration: 0.42, ease: [0.32, 0.72, 0, 1] }, opacity: { duration: 0.42 } },
-      }
+  const visibleCards = prefersReducedMotion
+    ? [{ word: current, offset: 0 }]
+    : [
+        { word: deck[index - 1], offset: -1 },
+        { word: current, offset: 0 },
+        { word: deck[index + 1], offset: 1 },
+      ]
 
   return (
     <div className={styles.page} data-testid="flashcards-page">
@@ -133,13 +157,13 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
               )
             : total === 0
               ? (
-                  <motion.div key="empty" className={styles.center} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                  <motion.div key="empty" className={styles.center} initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     No words with definitions to study yet.
                   </motion.div>
                 )
               : isComplete
                 ? (
-                    <motion.div key="done" className={styles.center} initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: [0.34, 1.56, 0.64, 1] }}>
+                    <motion.div key="done" className={styles.center} initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.92 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: [0.34, 1.56, 0.64, 1] }}>
                       <h2 className={styles.doneTitle}>All done!</h2>
                       <p className={styles.doneText}>
                         You reviewed
@@ -171,36 +195,41 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
                         {total}
                       </div>
                       <div className={styles.progressTrack}>
-                        <motion.div className={styles.progressBar} animate={{ width: `${((index + 1) / total) * 100}%` }} transition={{ duration: 0.3 }} />
+                        <motion.div className={styles.progressBar} animate={{ width: `${((index + 1) / total) * 100}%` }} transition={{ duration: prefersReducedMotion ? 0 : 0.3 }} />
                       </div>
                       <div className={styles.stage}>
-                        <AnimatePresence initial={false} custom={direction}>
-                          <motion.div
-                            key={current!.id}
-                            className={styles.cardWrap}
-                            {...slide}
-                          >
-                            <Flashcard
-                              text={current!.text}
-                              meanings={current!.definitions}
-                              pronunciation={current!.pronunciation}
-                              flipped={flipped}
-                              showHint={!hasFlipped}
-                              swipeEnabled={!prefersReducedMotion}
-                              onFlip={() => {
-                                setHasFlipped(true)
-                                setFlipped(f => !f)
-                              }}
-                              onSwipeLeft={handleNext}
-                              onSwipeRight={handlePrev}
-                            />
-                          </motion.div>
-                        </AnimatePresence>
+                        <motion.div ref={trackRef} className={`${styles.cardTrack} ${prefersReducedMotion ? styles.cardTrackReduced : ''}`} style={{ x: swipeX }}>
+                          {visibleCards.map(({ word, offset }) => word && (
+                            <div
+                              key={word.id}
+                              data-card-offset={offset}
+                              className={`${styles.cardWrap} ${offset === -1 ? styles.previousCard : offset === 1 ? styles.nextCard : ''}`}
+                              inert={offset !== 0}
+                              aria-hidden={offset !== 0}
+                            >
+                              <Flashcard
+                                text={word.text}
+                                meanings={word.definitions}
+                                pronunciation={word.pronunciation}
+                                flipped={offset === 0 && flipped}
+                                onFlip={() => {
+                                  if (!settlingRef.current)
+                                    setFlippedId(id => id === word.id ? null : word.id)
+                                }}
+                                onSwipeMove={offset === 0 ? handleSwipeMove : undefined}
+                                onSwipeEnd={offset === 0 ? handleSwipeEnd : undefined}
+                              />
+                            </div>
+                          ))}
+                        </motion.div>
                       </div>
                       {flipped && (
-                        <div className={styles.actions} role="group" aria-label="Rate your recall">
-                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(true)}>Again</button>
-                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(false)}>Got it</button>
+                        <div className={styles.rating} role="group" aria-label="Rate your recall">
+                          <div className={styles.actions}>
+                            <button className={styles.secondaryButton} type="button" onClick={() => handleRate(true)}>Review again</button>
+                            <button className={styles.secondaryButton} type="button" onClick={() => handleRate(false)}>I knew it</button>
+                          </div>
+                          <p>Review again adds this card to your end-of-round replay.</p>
                         </div>
                       )}
                       <div className={styles.controls}>
