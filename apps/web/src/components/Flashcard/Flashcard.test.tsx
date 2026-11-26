@@ -27,15 +27,10 @@ describe('flashcard', () => {
     expect(onFlip).toHaveBeenCalledOnce()
   })
 
-  it('reflects flipped state via aria-pressed', () => {
-    render(<Flashcard text="ephemeral" meanings={MEANINGS} flipped onFlip={() => {}} />)
-    expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('keeps the flip affordance on both faces', () => {
+  it('names the flip action and reflects the revealed state', () => {
     const { rerender } = render(<Flashcard text="ephemeral" meanings={MEANINGS} flipped={false} onFlip={() => {}} />)
-    expect(screen.getByText('Flip')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Tap to reveal definition of ephemeral' })).toHaveAttribute('aria-pressed', 'false')
     rerender(<Flashcard text="ephemeral" meanings={MEANINGS} flipped onFlip={() => {}} />)
-    expect(screen.getByText('Flip')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Definition of ephemeral' })).toHaveAttribute('aria-pressed', 'true')
   })
 })

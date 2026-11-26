@@ -224,18 +224,23 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
                         </motion.div>
                       </div>
                       {flipped && (
-                        <div className={styles.rating} role="group" aria-label="Rate your recall">
-                          <div className={styles.actions}>
-                            <button className={styles.secondaryButton} type="button" onClick={() => handleRate(true)}>Review again</button>
-                            <button className={styles.secondaryButton} type="button" onClick={() => handleRate(false)}>I knew it</button>
-                          </div>
-                          <p>Review again adds this card to your end-of-round replay.</p>
+                        <div className={`${styles.actions} ${styles.rating}`} role="group" aria-label="Rate your recall">
+                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(true)}>Review again</button>
+                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(false)}>I knew it</button>
                         </div>
                       )}
                       <div className={styles.controls}>
-                        <button className={styles.navButton} type="button" onClick={handlePrev} disabled={!hasPrev} aria-label="Previous card">←</button>
+                        <button className={styles.navButton} type="button" onClick={handlePrev} disabled={!hasPrev} aria-label="Previous card">
+                          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M20 12H4m6-6-6 6 6 6" />
+                          </svg>
+                        </button>
                         <button className={styles.restartButton} type="button" onClick={handleRestart}>Restart</button>
-                        <button className={styles.navButton} type="button" onClick={handleNext} aria-label="Next card">→</button>
+                        <button className={styles.navButton} type="button" onClick={handleNext} aria-label="Next card">
+                          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M4 12h16m-6-6 6 6-6 6" />
+                          </svg>
+                        </button>
                       </div>
                     </div>
                   )}

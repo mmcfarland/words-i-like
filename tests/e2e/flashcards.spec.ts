@@ -132,6 +132,13 @@ test.describe('flashcards touch gestures', () => {
     await page.mouse.up()
 
     await expect(page.getByText('2 / 3')).toBeVisible({ timeout: 3000 })
+    for (const name of ['Previous card', 'Next card']) {
+      const button = page.getByRole('button', { name })
+      const circle = (await button.boundingBox())!
+      const arrow = (await button.locator('svg path').boundingBox())!
+      expect(arrow.x + arrow.width / 2).toBeCloseTo(circle.x + circle.width / 2)
+      expect(arrow.y + arrow.height / 2).toBeCloseTo(circle.y + circle.height / 2)
+    }
   })
 
   test('long definitions keep an inset viewport and scroll vertically without flipping', async ({ page }) => {
@@ -144,6 +151,11 @@ test.describe('flashcards touch gestures', () => {
     await expect(lastDefinition).not.toBeInViewport()
 
     const scroller = lastDefinition.locator('xpath=../../..')
+    await expect.poll(() => scroller.evaluate((el) => {
+      const rotor = el.parentElement!.parentElement!
+      const transform = getComputedStyle(rotor).transform
+      return transform !== 'none' && new DOMMatrixReadOnly(transform).m11 < -0.99999
+    })).toBe(true)
     const bounds = (await scroller.boundingBox())!
     const cardBounds = (await back.boundingBox())!
     expect(bounds.y - cardBounds.y).toBeGreaterThanOrEqual(16)

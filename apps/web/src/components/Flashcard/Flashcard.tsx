@@ -24,6 +24,14 @@ interface GestureState {
   mode: 'pending' | 'horizontal' | 'vertical'
 }
 
+function FlipIcon() {
+  return (
+    <svg className={styles.flipHint} aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M13 6a5.25 5.25 0 0 0-9-2L2 6m0-3v3h3m-2 4a5.25 5.25 0 0 0 9 2l2-2m0 3v-3h-3" />
+    </svg>
+  )
+}
+
 export function Flashcard({ text, meanings, pronunciation, flipped, onFlip, onSwipeMove, onSwipeEnd }: FlashcardProps) {
   const prefersReducedMotion = useReducedMotion()
   const wasDragging = useRef(false)
@@ -178,6 +186,7 @@ export function Flashcard({ text, meanings, pronunciation, flipped, onFlip, onSw
           <div className={`${styles.face} ${styles.front}`} aria-hidden={flipped}>
             <h2 className={styles.word}>{text.toLowerCase()}</h2>
             {pronunciation && <span className={styles.pronunciation}>{pronunciation}</span>}
+            <FlipIcon />
           </div>
           <div className={`${styles.face} ${styles.back}`} aria-hidden={!flipped} inert={!flipped}>
             <div className={styles.backScroll}>
@@ -194,14 +203,9 @@ export function Flashcard({ text, meanings, pronunciation, flipped, onFlip, onSw
                 </div>
               ))}
             </div>
+            <FlipIcon />
           </div>
         </motion.div>
-        <span className={styles.flipHint} aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M13 6a5.25 5.25 0 0 0-9-2L2 6m0-3v3h3m-2 4a5.25 5.25 0 0 0 9 2l2-2m0 3v-3h-3" />
-          </svg>
-          Flip
-        </span>
       </motion.div>
     </div>
   )
