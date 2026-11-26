@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { db } from './db'
+import { lookupWord } from './services/dictionary'
 import 'fake-indexeddb/auto'
 
 vi.mock('./services/dictionary', () => ({
@@ -17,6 +18,8 @@ describe('app', () => {
   beforeEach(async () => {
     window.history.replaceState({}, '', '/')
     localStorage.clear()
+    localStorage.setItem('words-audio-migrated', 'true')
+    vi.clearAllMocks()
     await db.words.clear()
     await db.lists.clear()
     await db.wordLists.clear()
@@ -156,5 +159,55 @@ describe('app', () => {
       vi.useRealTimers()
       vi.unstubAllGlobals()
     }
+  })
+
+  it.each([false, true])('saves a looked-up word into the current list (already in collection: %s)', async (isDuplicate) => {
+    const now = Date.now()
+    const originalDefinitions = [{
+      partOfSpeech: 'adjective',
+      definitions: [{ definition: 'Of or relating to an elegy.', synonyms: [], antonyms: [] }],
+      synonyms: [],
+      antonyms: [],
+    }]
+    const lookupMeanings = [{
+      partOfSpeech: 'noun',
+      definitions: [{ definition: 'A poem of lamentation.', synonyms: [], antonyms: [] }],
+      synonyms: [],
+      antonyms: [],
+    }]
+    const savedMeanings = [{
+      ...lookupMeanings[0],
+      definitions: [{ definition: 'An existing definition.', synonyms: [], antonyms: [] }],
+    }]
+    vi.mocked(lookupWord).mockResolvedValueOnce({ status: 'found', meanings: lookupMeanings })
+    await db.lists.add({ id: 'list-1', name: 'Favorites', createdAt: now, updatedAt: now })
+    await db.words.add({ id: 'original', text: 'elegiac', definitions: originalDefinitions, definitionStatus: 'found', createdAt: now, updatedAt: now })
+    await db.wordLists.add({ wordId: 'original', listId: 'list-1' })
+    if (isDuplicate) {
+      await db.words.add({ id: 'existing', text: 'elegy', definitions: savedMeanings, definitionStatus: 'found', createdAt: now, updatedAt: now })
+    }
+    window.history.replaceState({}, '', '/lists/list-1')
+
+    render(<App initialListId="list-1" />)
+    await screen.findByText('Favorites')
+    fireEvent.click(await screen.findByRole('heading', { name: 'elegiac' }))
+    expect(screen.queryByRole('button', { name: 'Add elegy' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Look up elegy' }))
+    const addButton = await screen.findByRole('button', { name: 'Add elegy' })
+    expect(await db.words.count()).toBe(isDuplicate ? 2 : 1)
+    fireEvent.click(addButton)
+
+    await screen.findByRole('heading', { name: 'elegy' })
+    expect(await screen.findByText(isDuplicate ? 'elegy is already in your collection.' : 'Added elegy to your collection.')).toBeInTheDocument()
+    expect(vi.mocked(lookupWord).mock.calls).toEqual([['elegy']])
+    const savedWords = await db.words.where('text').equals('elegy').toArray()
+    expect(savedWords).toHaveLength(1)
+    const [savedWord] = savedWords
+    expect(savedWord.definitions).toEqual(isDuplicate ? savedMeanings : lookupMeanings)
+    expect(await db.wordLists.where('listId').equals('list-1').toArray()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ wordId: 'original' }),
+      expect.objectContaining({ wordId: savedWord.id }),
+    ]))
+    expect((await db.words.get('original'))?.definitions).toEqual(originalDefinitions)
   })
 })

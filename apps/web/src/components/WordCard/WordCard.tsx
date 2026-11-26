@@ -1,13 +1,16 @@
 import type { DefinitionStatus, DictionaryMeaning } from '@words/shared'
+import type { LookupResult } from '../../services/dictionary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useState } from 'react'
 import { aiService } from '../../services/ai'
 import { analytics } from '../../services/analytics'
 import { authService } from '../../services/auth'
+import { lookupWord } from '../../services/dictionary'
+import { getDictionaryCrossReference } from '../../services/dictionaryCrossReference'
 import { getSuggestions } from '../../services/spellcheck'
 import styles from './WordCard.module.css'
 
-interface WordCardProps {
+export interface WordCardProps {
   text: string
   meanings: DictionaryMeaning[]
   pronunciation?: string
@@ -23,6 +26,7 @@ interface WordCardProps {
   onCorrectWord?: (wordId: string, correctedText: string) => void
   onShareWord?: (wordId: string) => void
   onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
+  onSaveLookup?: (text: string, lookup: LookupResult) => Promise<{ isDuplicate: boolean } | undefined>
 }
 
 function getExcerpt(meanings: DictionaryMeaning[]): string {
@@ -37,7 +41,111 @@ function hasActiveSelection() {
   return Boolean(selection && selection.toString().trim().length > 0)
 }
 
-export function WordCard({ text, meanings, pronunciation, pronunciationAudio, definitionStatus, wordId, examples: cachedExamples, sourceUrl, listNames = [], onDelete, onAssignToList, onExamplesGenerated, onCorrectWord, onShareWord, onAddWord }: WordCardProps) {
+function DictionaryPreview({ target, label, onSaveLookup }: { target: string, label: string, onSaveLookup?: WordCardProps['onSaveLookup'] }) {
+  const [result, setResult] = useState<LookupResult>()
+  const [isLoading, setIsLoading] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'duplicate' | 'error'>()
+  const isFound = result?.status === 'found'
+
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.baseWordButton}
+        disabled={isLoading || isFound}
+        onClick={async (e) => {
+          e.stopPropagation()
+          setIsLoading(true)
+          setResult(await lookupWord(target))
+          setIsLoading(false)
+        }}
+      >
+        {label}
+      </button>
+      <div className={styles.baseWordPreview}>
+        {!isFound && (
+          <div role="status" className={styles.lookupStatus}>
+            {isLoading && <p>{`Looking up ${target}…`}</p>}
+            {!isLoading && result?.status === 'not_found' && <p>{`No definition found for ${target}.`}</p>}
+            {!isLoading && result?.status === 'pending' && <p>{`Could not look up ${target}. Try again.`}</p>}
+          </div>
+        )}
+        {isFound && (
+          <>
+            <div className={styles.lookupHeader}>
+              <strong>{target}</strong>
+              {onSaveLookup && (
+                <button
+                  className={styles.saveLookupButton}
+                  type="button"
+                  disabled={saveStatus === 'saving' || saveStatus === 'saved' || saveStatus === 'duplicate'}
+                  onClick={async (e) => {
+                    e.stopPropagation()
+                    setSaveStatus('saving')
+                    try {
+                      const saved = await onSaveLookup(target, result)
+                      setSaveStatus(saved ? (saved.isDuplicate ? 'duplicate' : 'saved') : 'error')
+                    }
+                    catch (err) {
+                      console.error('Could not save dictionary lookup', err)
+                      setSaveStatus('error')
+                    }
+                  }}
+                >
+                  {`Add ${target}`}
+                </button>
+              )}
+            </div>
+            {onSaveLookup && (
+              <div role="status" className={styles.lookupStatus}>
+                {saveStatus === 'saving' && <p>{`Adding ${target}…`}</p>}
+                {saveStatus === 'saved' && <p>{`Added ${target} to your collection.`}</p>}
+                {saveStatus === 'duplicate' && <p>{`${target} is already in your collection.`}</p>}
+                {saveStatus === 'error' && <p>{`Could not add ${target}. Try again.`}</p>}
+              </div>
+            )}
+            <WordMeanings meanings={result.meanings} />
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+function WordMeanings({ meanings, word, onSaveLookup }: { meanings: DictionaryMeaning[], word?: string, onSaveLookup?: WordCardProps['onSaveLookup'] }) {
+  return meanings.map((meaning, i) => (
+    <div key={`${meaning.partOfSpeech}-${i}`} className={styles.meaning}>
+      <span className={styles.pos}>{meaning.partOfSpeech}</span>
+      <ol className={styles.definitions}>
+        {meaning.definitions.map((def, j) => {
+          const reference = word && getDictionaryCrossReference(word, meaning.partOfSpeech, def)
+          return (
+            <li key={j} className={styles.definition}>
+              <p>{def.definition}</p>
+              {def.example && (
+                <p className={styles.example}>
+                  "
+                  {def.example}
+                  "
+                </p>
+              )}
+              {reference && (
+                <DictionaryPreview
+                  key={`${word}:${reference.target}`}
+                  target={reference.target}
+                  label={reference.kind === 'form' ? `See definition of ${reference.target}` : `Look up ${reference.target}`}
+                  onSaveLookup={onSaveLookup}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  ))
+}
+
+export function WordCard({ text, meanings, pronunciation, pronunciationAudio, definitionStatus, wordId, examples: cachedExamples, sourceUrl, listNames = [], onDelete, onAssignToList, onExamplesGenerated, onCorrectWord, onShareWord, onAddWord, onSaveLookup }: WordCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [examples, setExamples] = useState<string[] | undefined>(cachedExamples)
   const [loadingExamples, setLoadingExamples] = useState(false)
@@ -106,7 +214,7 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
     <div
       className={styles.card}
       onClick={handleCardClick}
-      onKeyDown={e => e.key === 'Enter' && toggle()}
+      onKeyDown={e => e.target === e.currentTarget && e.key === 'Enter' && toggle()}
       role="button"
       tabIndex={0}
       aria-expanded={isExpanded}
@@ -234,25 +342,7 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.25, ease: 'easeInOut' }}
           >
-            {meanings.map((meaning, i) => (
-              <div key={`${meaning.partOfSpeech}-${i}`} className={styles.meaning}>
-                <span className={styles.pos}>{meaning.partOfSpeech}</span>
-                <ol className={styles.definitions}>
-                  {meaning.definitions.map((def, j) => (
-                    <li key={j} className={styles.definition}>
-                      <p>{def.definition}</p>
-                      {def.example && (
-                        <p className={styles.example}>
-                          "
-                          {def.example}
-                          "
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            ))}
+            <WordMeanings meanings={meanings} word={text} onSaveLookup={onSaveLookup} />
             {examples && examples.length > 0 && (
               <motion.div
                 className={styles.examplesSection}

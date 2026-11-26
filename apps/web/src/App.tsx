@@ -1,4 +1,5 @@
 import type { ListRecord } from './db'
+import type { LookupResult } from './services/dictionary'
 import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from './components/AppShell'
 import { IntroCard } from './components/IntroCard'
@@ -148,12 +149,12 @@ export function App({ initialListId = null }: AppProps) {
     setSearchQuery(debouncedQuery)
   }, [debouncedQuery, setSearchQuery])
 
-  const handleSubmit = useCallback(async (text: string) => {
+  const handleSubmit = useCallback(async (text: string, lookup?: LookupResult) => {
     const trimmedText = text.trim()
     if (!trimmedText)
       return
     const hadNoWords = words.length === 0
-    const result = await addWord(trimmedText)
+    const result = await addWord(trimmedText, lookup)
 
     if (!result.isDuplicate) {
       analytics.wordAdded(trimmedText)
@@ -185,6 +186,7 @@ export function App({ initialListId = null }: AppProps) {
       localStorage.setItem(AVATAR_POPOVER_SEEN_KEY, 'true')
       setShowAvatarPopover(true)
     }
+    return result
   }, [addWord, assignWordToList, isAuthenticated, refreshWords, selectedList, words.length, showToast])
 
   const handleSearchDismiss = useCallback(() => {
@@ -442,6 +444,7 @@ export function App({ initialListId = null }: AppProps) {
         onAssignToList={handleAssignToList}
         onExamplesGenerated={handleExamplesGenerated}
         onShareWord={handleShareWord}
+        onSaveLookup={handleSubmit}
       />
 
       {/* ListPicker for assigning a word to lists */}

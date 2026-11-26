@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { aiService } from '../../services/ai'
 import { authService } from '../../services/auth'
+import * as dictionary from '../../services/dictionary'
 import { WordCard } from './WordCard'
 
 const MOCK_MEANINGS: DictionaryMeaning[] = [
@@ -46,6 +47,47 @@ describe('wordCard', () => {
     expect(screen.getByText('An ephemeral plant or insect.')).toBeInTheDocument()
   })
 
+  it('looks up a tagged form on demand without replacing the saved word or its other senses', async () => {
+    const lookup = vi.spyOn(dictionary, 'lookupWord')
+      .mockResolvedValueOnce({ status: 'pending', meanings: [] })
+      .mockResolvedValueOnce({
+        status: 'found',
+        meanings: [{
+          partOfSpeech: 'verb',
+          definitions: [{ definition: 'To move quickly on foot.', synonyms: [], antonyms: [] }],
+          synonyms: [],
+          antonyms: [],
+        }],
+      })
+    const onCorrectWord = vi.fn()
+    const meanings: DictionaryMeaning[] = [{
+      partOfSpeech: 'verb',
+      definitions: [
+        { definition: 'present participle and gerund of run', tags: ['form of'], synonyms: [], antonyms: [] },
+        { definition: 'Operating or functioning.', synonyms: [], antonyms: [] },
+      ],
+      synonyms: [],
+      antonyms: [],
+    }]
+
+    render(<WordCard text="running" meanings={meanings} definitionStatus="found" wordId="word-1" onCorrectWord={onCorrectWord} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    const baseWordButton = screen.getByRole('button', { name: 'See definition of run' })
+    expect(lookup).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(baseWordButton, { key: 'Enter' })
+    fireEvent.click(baseWordButton)
+    expect(await screen.findByText('Could not look up run. Try again.')).toBeInTheDocument()
+    fireEvent.click(baseWordButton)
+    expect(await screen.findByText('To move quickly on foot.')).toBeInTheDocument()
+
+    expect(lookup.mock.calls).toEqual([['run'], ['run']])
+    expect(screen.getByRole('heading', { name: 'running' })).toBeInTheDocument()
+    expect(screen.getByText('present participle and gerund of run')).toBeInTheDocument()
+    expect(screen.getByText('Operating or functioning.')).toBeInTheDocument()
+    expect(onCorrectWord).not.toHaveBeenCalled()
+  })
+
   it('collapses on second tap', () => {
     render(<WordCard text="ephemeral" meanings={MOCK_MEANINGS} definitionStatus="found" />)
     const card = screen.getByRole('button')
@@ -56,6 +98,30 @@ describe('wordCard', () => {
     expect(card).toHaveAttribute('aria-expanded', 'false')
     // Excerpt is rendered (may co-exist with exit-animating expanded content)
     expect(screen.getAllByText('Lasting for a short period of time.').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('looks up an adjective cross-reference only on demand and reports a missing target', async () => {
+    const lookup = vi.spyOn(dictionary, 'lookupWord').mockResolvedValue({ status: 'not_found', meanings: [] })
+    const meanings: DictionaryMeaning[] = [{
+      partOfSpeech: 'adjective',
+      definitions: [
+        { definition: 'Of or relating to an elegy.', synonyms: [], antonyms: [] },
+        { definition: 'Of or relating to grief or sorrow.', synonyms: [], antonyms: [] },
+      ],
+      synonyms: [],
+      antonyms: [],
+    }]
+
+    render(<WordCard text="elegiac" meanings={meanings} definitionStatus="found" />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    expect(lookup).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('button', { name: /^Look up/ })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Look up elegy' }))
+    expect(await screen.findByText('No definition found for elegy.')).toBeInTheDocument()
+    expect(lookup.mock.calls).toEqual([['elegy']])
+    expect(screen.getByText('Of or relating to an elegy.')).toBeInTheDocument()
+    expect(screen.getByText('Of or relating to grief or sorrow.')).toBeInTheDocument()
   })
 
   it('shows no definition indicator for not_found status', () => {
@@ -127,10 +193,8 @@ describe('wordCard', () => {
     fireEvent.click(screen.getByRole('button'))
     fireEvent.click(screen.getByRole('button', { name: 'Generate examples' }))
 
-    await waitFor(() => {
-      expect(generateSpy).toHaveBeenCalledWith('word-1', 'ephemeral')
-    })
-    expect(screen.getByText('A brief example sentence.')).toBeInTheDocument()
+    expect(await screen.findByText('A brief example sentence.')).toBeInTheDocument()
+    expect(generateSpy).toHaveBeenCalledWith('word-1', 'ephemeral')
   })
 
   it('shows regenerate icon and refreshes existing examples', async () => {

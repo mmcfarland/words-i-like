@@ -2,6 +2,7 @@ import type { DefinitionStatus, DictionaryMeaning, Word } from '@words/shared'
 import { useCallback, useEffect, useState } from 'react'
 import { WordFeed } from '../components/WordFeed'
 import { wordStore } from '../db'
+import { useWordCollection } from '../hooks/useWordCollection'
 import { analytics } from '../services/analytics'
 import styles from './SharedList.module.css'
 
@@ -10,7 +11,7 @@ interface SharedWord {
   text: string
   definitions: Array<{
     partOfSpeech: string
-    definitions: Array<{ definition: string, example?: string }>
+    definitions: Array<{ definition: string, example?: string, tags?: string[] }>
   }>
   pronunciation: string | null
   definitionStatus: string
@@ -41,6 +42,7 @@ function toFeedWord(word: SharedWord): Word {
       definitions: meaning.definitions.map(definition => ({
         definition: definition.definition,
         example: definition.example,
+        tags: definition.tags,
         synonyms: [],
         antonyms: [],
       })),
@@ -59,6 +61,7 @@ interface SharedListProps {
 }
 
 export function SharedList({ token }: SharedListProps) {
+  const { addWord: saveLookup } = useWordCollection()
   const [data, setData] = useState<SharedListData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -151,6 +154,7 @@ export function SharedList({ token }: SharedListProps) {
             onToggle={() => {}}
             mode="shared"
             onAddWord={handleAddWord}
+            onSaveLookup={saveLookup}
           />
         )}
       </div>

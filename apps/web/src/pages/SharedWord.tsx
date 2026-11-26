@@ -2,6 +2,7 @@ import type { DefinitionStatus, DictionaryMeaning } from '@words/shared'
 import { useCallback, useEffect, useState } from 'react'
 import { WordCard } from '../components/WordCard'
 import { wordStore } from '../db'
+import { useWordCollection } from '../hooks/useWordCollection'
 import { analytics } from '../services/analytics'
 import styles from './SharedList.module.css'
 
@@ -9,7 +10,7 @@ interface SharedWordData {
   text: string
   definitions: Array<{
     partOfSpeech: string
-    definitions: Array<{ definition: string, example?: string }>
+    definitions: Array<{ definition: string, example?: string, tags?: string[] }>
   }>
   pronunciation: string | null
   definitionStatus: string
@@ -33,6 +34,7 @@ function toMeanings(definitions: SharedWordData['definitions']): DictionaryMeani
     definitions: meaning.definitions.map(d => ({
       definition: d.definition,
       example: d.example,
+      tags: d.tags,
       synonyms: [],
       antonyms: [],
     })),
@@ -46,6 +48,7 @@ interface SharedWordProps {
 }
 
 export function SharedWord({ token }: SharedWordProps) {
+  const { addWord: saveLookup } = useWordCollection()
   const [data, setData] = useState<SharedWordData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -134,6 +137,7 @@ export function SharedWord({ token }: SharedWordProps) {
           definitionStatus={normalizeDefinitionStatus(data.definitionStatus)}
           sourceUrl={data.sourceUrl}
           onAddWord={handleAddWord}
+          onSaveLookup={saveLookup}
         />
       </div>
     </div>

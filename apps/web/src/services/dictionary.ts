@@ -14,6 +14,7 @@ export interface LookupResult {
 
 interface PrimarySense {
   definition: string
+  tags?: string[]
   examples?: string[]
   quotes?: Array<{ text: string, reference?: string }>
   synonyms?: string[]
@@ -56,6 +57,7 @@ function mapPrimaryResponse(data: PrimaryResponse): LookupResult {
       }
       return {
         definition: sense.definition,
+        tags: sense.tags,
         example: sense.examples?.[0],
         synonyms: sense.synonyms || [],
         antonyms: sense.antonyms || [],

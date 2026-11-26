@@ -8,6 +8,7 @@ export interface DictionaryPhonetic {
 export interface DictionaryDefinition {
   definition: string
   example?: string
+  tags?: string[]
   synonyms: string[]
   antonyms: string[]
 }

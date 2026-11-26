@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lookupWord } from './dictionary'
+import { getDictionaryCrossReference } from './dictionaryCrossReference'
 
 const mockFetch = vi.fn()
 
@@ -66,6 +67,72 @@ describe('lookupWord', () => {
     expect(result.pronunciation).toBe('/ɪˈfɛm.ər.əl/')
     expect(result.sourceUrl).toBe('https://en.wiktionary.org/wiki/ephemeral')
     expect(result.examples).toEqual(['An ephemeral flicker of joy.'])
+  })
+
+  it.each([
+    ['went', 'simple past of go', 'go'],
+    ['geese', 'plural of goose', 'goose'],
+    ['running', 'present participle and gerund of run', 'run'],
+  ])('keeps the tagged form sense for %s separate from other senses', async (word, definition, target) => {
+    const senses = [
+      { definition, tags: ['form of'] },
+      { definition, tags: ['rare'] },
+      { definition },
+      { definition: 'An independent sense.' },
+    ]
+    mockFetch
+      .mockResolvedValueOnce({
+        ...primaryOk(),
+        json: async () => ({ word, entries: [{ partOfSpeech: 'verb', senses }] }),
+      })
+      .mockResolvedValueOnce(notFound())
+
+    const result = await lookupWord(word)
+    const definitions = result.meanings[0].definitions
+    expect(definitions.map(sense => sense.definition)).toEqual(senses.map(sense => sense.definition))
+    expect(definitions[0].tags).toEqual(['form of'])
+    expect(definitions.map(sense => getDictionaryCrossReference(word, 'verb', sense))).toEqual([
+      { target, kind: 'form' },
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
+  it.each([
+    'simple past of WENT.',
+    'obsolete spelling of go',
+    'simple past of go (in some dialects)',
+    'simple past of go on',
+    'simple past of /go',
+  ])('leaves the tagged sense "%s" unlinked', (definition) => {
+    expect(getDictionaryCrossReference('went', 'verb', { definition, tags: ['form of'], synonyms: [], antonyms: [] })).toBeUndefined()
+  })
+
+  it.each([
+    ['elegiac', 'Of or relating to an elegy.', 'elegy'],
+    ['funereal', 'Of or relating to a funeral.', 'funeral'],
+    ['autumnal', 'Of or relating to autumn.', 'autumn'],
+    ['vulpine', 'Pertaining to a fox.', 'fox'],
+    ['satirical', 'Of, pertaining to, or connected with satire.', 'satire'],
+  ])('extracts a single headword from the adjective %s', (word, definition, target) => {
+    expect(getDictionaryCrossReference(word, 'adjective', { definition, synonyms: [], antonyms: [] })).toEqual({
+      target,
+      kind: 'adjective',
+    })
+  })
+
+  it.each([
+    ['epigraphic', 'adjective', 'Of or pertaining to an epigraph or to epigraphy.'],
+    ['tectonic', 'adjective', 'Of or relating to construction or to architecture.'],
+    ['elegiac', 'adjective', 'Of or relating to an elegy written for the dead.'],
+    ['elegiac', 'adjective', 'Reminiscent of an elegy.'],
+    ['elegiac', 'adjective', 'Of or relating to ELEGIAC.'],
+    ['elegiac', 'adjective', 'Of or relating to an.'],
+    ['elegiac', 'noun', 'Of or relating to an elegy.'],
+    ['geese', 'adjective', 'Plural of goose.'],
+  ])('does not cross-reference %s (%s): %s', (word, partOfSpeech, definition) => {
+    expect(getDictionaryCrossReference(word, partOfSpeech, { definition, synonyms: [], antonyms: [] })).toBeUndefined()
   })
 
   it('enriches audio from fallback API', async () => {

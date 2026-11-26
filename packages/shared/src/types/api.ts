@@ -9,6 +9,7 @@ export const CreateWordSchema = z.object({
     definitions: z.array(z.object({
       definition: z.string(),
       example: z.string().optional(),
+      tags: z.array(z.string()).optional(),
       synonyms: z.array(z.string()),
       antonyms: z.array(z.string()),
     })),
@@ -31,6 +32,7 @@ export const UpdateWordSchema = z.object({
     definitions: z.array(z.object({
       definition: z.string(),
       example: z.string().optional(),
+      tags: z.array(z.string()).optional(),
       synonyms: z.array(z.string()),
       antonyms: z.array(z.string()),
     })),

@@ -1,4 +1,5 @@
 import type { Word } from '@words/shared'
+import type { LookupResult } from '../services/dictionary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { wordStore } from '../db'
 import { listStore } from '../db/listStore'
@@ -33,7 +34,7 @@ function wordMatchesSearch(word: Word, query: string): boolean {
 export interface WordCollectionResult {
   words: Word[]
   filteredWords: Word[]
-  addWord: (text: string) => Promise<{ isDuplicate: boolean, existingId?: string }>
+  addWord: (text: string, lookup?: LookupResult) => Promise<{ isDuplicate: boolean, existingId?: string }>
   deleteWord: (id: string) => Promise<void>
   correctWord: (id: string, correctedText: string) => Promise<void>
   toggleExpanded: (id: string) => void
@@ -58,12 +59,19 @@ export function useWordCollection(): WordCollectionResult {
 
   // Load words from IndexedDB on mount
   useEffect(() => {
+    let active = true
     wordStore.getAll().then((stored) => {
+      if (!active)
+        return
       setWords(stored)
       setIsLoading(false)
     }).catch(() => {
-      setIsLoading(false)
+      if (active)
+        setIsLoading(false)
     })
+    return () => {
+      active = false
+    }
   }, [])
 
   // Load word IDs for selected list
@@ -92,7 +100,7 @@ export function useWordCollection(): WordCollectionResult {
     setLocalChangeVersion(prev => prev + 1)
   }, [])
 
-  const addWord = useCallback(async (text: string): Promise<{ isDuplicate: boolean, existingId?: string }> => {
+  const addWord = useCallback(async (text: string, lookup?: LookupResult): Promise<{ isDuplicate: boolean, existingId?: string }> => {
     const existing = await wordStore.findByText(text.trim())
 
     if (existing) {
@@ -116,7 +124,7 @@ export function useWordCollection(): WordCollectionResult {
     markLocalChange()
 
     // Fetch definition
-    const result = await lookupWord(text)
+    const result = lookup ?? await lookupWord(text)
     if (result.status === 'found')
       analytics.definitionFound('primary')
     else if (result.status === 'not_found')

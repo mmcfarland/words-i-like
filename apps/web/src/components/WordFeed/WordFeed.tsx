@@ -1,4 +1,5 @@
 import type { DictionaryMeaning, Word } from '@words/shared'
+import type { WordCardProps } from '../WordCard/WordCard'
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
 import { useCallback, useEffect } from 'react'
 import { WordCard } from '../WordCard'
@@ -16,6 +17,7 @@ interface WordFeedProps {
   onExamplesGenerated?: (wordId: string, examples: string[]) => void
   onShareWord?: (wordId: string) => void
   onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
+  onSaveLookup?: WordCardProps['onSaveLookup']
   mode?: 'default' | 'shared'
 }
 
@@ -87,7 +89,7 @@ function SwipeableCard({ children, onDelete, showSwipeHint, swipeEnabled }: { ch
   )
 }
 
-export function WordFeed({ words, wordListNames, showSwipeHint = false, expandedIds: _expandedIds, onToggle: _onToggle, onDelete, onCorrectWord, onAssignToList, onExamplesGenerated, onShareWord, onAddWord, mode = 'default' }: WordFeedProps) {
+export function WordFeed({ words, wordListNames, showSwipeHint = false, expandedIds: _expandedIds, onToggle: _onToggle, onDelete, onCorrectWord, onAssignToList, onExamplesGenerated, onShareWord, onAddWord, onSaveLookup, mode = 'default' }: WordFeedProps) {
   if (words.length === 0) {
     return null
   }
@@ -131,6 +133,7 @@ export function WordFeed({ words, wordListNames, showSwipeHint = false, expanded
                 onCorrectWord={onCorrectWord}
                 onShareWord={mode !== 'shared' ? onShareWord : undefined}
                 onAddWord={mode === 'shared' ? onAddWord : undefined}
+                onSaveLookup={onSaveLookup}
               />
             </SwipeableCard>
           </motion.div>
