@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { db } from './db'
@@ -109,5 +109,52 @@ describe('app', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Sign in to sync')).toBeInTheDocument()
     })
+  })
+
+  it.each(['restore', 'expire'] as const)('keeps delete Undo available until 8 seconds (%s)', async (outcome) => {
+    const now = Date.now()
+    await db.words.add({
+      id: 'word-1',
+      text: 'ephemeral',
+      definitions: [],
+      definitionStatus: 'found',
+      createdAt: now,
+      updatedAt: now,
+    })
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: media === '(hover: hover) and (pointer: fine)',
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    }))
+
+    try {
+      render(<App />)
+      const deleteButton = await screen.findByRole('button', { name: 'Delete word' })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await act(async () => {
+        fireEvent.click(deleteButton)
+        expect(await db.words.get('word-1')).toBeUndefined()
+      })
+      const undo = screen.getByRole('button', { name: 'Undo' })
+
+      act(() => vi.advanceTimersByTime(7999))
+      expect(undo).toBeVisible()
+      expect(undo).toBeEnabled()
+
+      if (outcome === 'restore') {
+        fireEvent.click(undo)
+        vi.useRealTimers()
+        await waitFor(() => expect(undo).not.toBeInTheDocument())
+        expect(await db.words.get('word-1')).toMatchObject({ text: 'ephemeral' })
+      }
+      else {
+        act(() => vi.advanceTimersByTime(1))
+        expect(undo).not.toBeInTheDocument()
+      }
+    }
+    finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 })

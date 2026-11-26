@@ -261,6 +261,7 @@ export function App({ initialListId = null }: AppProps) {
           })()
         },
       },
+      8000,
     )
   }, [words, deleteWord, showToast, dismissToast, refreshWords])
 
