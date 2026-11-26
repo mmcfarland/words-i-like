@@ -21,6 +21,8 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
   const [reshuffleKey, setReshuffleKey] = useState(0)
   const [flipped, setFlipped] = useState(false)
   const [hasFlipped, setHasFlipped] = useState(false)
+  const [missedIds, setMissedIds] = useState<Set<string>>(() => new Set())
+  const [replayIds, setReplayIds] = useState<Set<string> | null>(null)
   const { lists } = useLists()
   const prefersReducedMotion = useReducedMotion()
 
@@ -39,7 +41,7 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
     listStore.getWordIdsForList(listFilterId).then(ids => setListWordIds(new Set(ids)))
   }, [listFilterId])
 
-  const { current, index, total, isComplete, direction, hasPrev, next, prev, restart } = useFlashcardDeck(words, listWordIds, reshuffleKey)
+  const { current, index, total, isComplete, direction, hasPrev, next, prev, restart } = useFlashcardDeck(words, replayIds ?? listWordIds, reshuffleKey)
   const activeListName = useMemo(() => lists.find(l => l.id === listFilterId)?.name ?? 'All Words', [lists, listFilterId])
 
   useEffect(() => {
@@ -59,17 +61,38 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
     restart()
   }, [restart])
   const handleReshuffle = useCallback(() => {
+    setMissedIds(new Set())
+    setReplayIds(null)
     setFlipped(false)
     restart()
     setReshuffleKey(k => k + 1)
   }, [restart])
 
+  const handleRate = (again: boolean) => {
+    if (!current || !flipped)
+      return
+    const id = current.id
+    setMissedIds((previous) => {
+      const updated = new Set(previous)
+      if (again)
+        updated.add(id)
+      else
+        updated.delete(id)
+      return updated
+    })
+    handleNext()
+  }
+
+  const handleReplay = () => {
+    setReplayIds(missedIds)
+    handleRestart()
+  }
+
   const handleSelectList = useCallback((id: string | null) => {
     setListFilterId(id)
     setShowListSelector(false)
-    restart()
-    setReshuffleKey(k => k + 1)
-  }, [restart])
+    handleReshuffle()
+  }, [handleReshuffle])
 
   const slide = prefersReducedMotion
     ? {
@@ -126,7 +149,16 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
                         {total === 1 ? 'word' : 'words'}
                         .
                       </p>
-                      <button className={styles.primaryButton} type="button" onClick={handleReshuffle}>Reshuffle &amp; restart</button>
+                      <div className={styles.actions}>
+                        {missedIds.size > 0 && (
+                          <button className={styles.primaryButton} type="button" onClick={handleReplay}>
+                            {`Review missed cards (${missedIds.size})`}
+                          </button>
+                        )}
+                        <button className={missedIds.size > 0 ? styles.secondaryButton : styles.primaryButton} type="button" onClick={handleReshuffle}>
+                          Reshuffle &amp; restart
+                        </button>
+                      </div>
                     </motion.div>
                   )
                 : (
@@ -165,6 +197,12 @@ export function Flashcards({ initialListId = null }: FlashcardsProps) {
                           </motion.div>
                         </AnimatePresence>
                       </div>
+                      {flipped && (
+                        <div className={styles.actions} role="group" aria-label="Rate your recall">
+                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(true)}>Again</button>
+                          <button className={styles.secondaryButton} type="button" onClick={() => handleRate(false)}>Got it</button>
+                        </div>
+                      )}
                       <div className={styles.controls}>
                         <button className={styles.navButton} type="button" onClick={handlePrev} disabled={!hasPrev} aria-label="Previous card">←</button>
                         <button className={styles.restartButton} type="button" onClick={handleRestart}>Restart</button>

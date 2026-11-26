@@ -102,6 +102,13 @@
   margin-top: var(--space-8);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
 .navButton {
   display: flex;
   align-items: center;
@@ -153,15 +160,28 @@
   margin-bottom: var(--space-6);
 }
 
-.primaryButton {
+.primaryButton,
+.secondaryButton {
   padding: var(--space-3) var(--space-6);
   border-radius: var(--radius-full);
   font-size: var(--text-base);
+  transition: background-color var(--transition-fast);
+}
+
+.primaryButton {
   color: var(--color-bg-elevated);
   background-color: var(--color-accent);
-  transition: background-color var(--transition-fast);
 }
 
 .primaryButton:hover {
   background-color: var(--color-accent-hover);
+}
+
+.secondaryButton {
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-subtle);
+}
+
+.secondaryButton:hover {
+  background-color: var(--color-accent-soft);
 }

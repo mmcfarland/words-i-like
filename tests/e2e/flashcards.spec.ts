@@ -7,6 +7,15 @@ async function addWord(page: import('@playwright/test').Page, word: string) {
   await expect(page.getByText(word).first()).toBeVisible({ timeout: 10000 })
 }
 
+test.beforeEach(async ({ page }) => {
+  await page.route('https://freedictionaryapi.com/api/v1/entries/en/*', async (route) => {
+    const word = new URL(route.request().url()).pathname.split('/').at(-1)
+    await route.fulfill({
+      json: { word, entries: [{ partOfSpeech: 'adjective', senses: [{ definition: `Test definition for ${word}` }] }] },
+    })
+  })
+})
+
 test('flashcards: open, flip, advance, and complete', async ({ page }) => {
   await page.goto('/')
   await addWord(page, 'ephemeral')
@@ -27,10 +36,51 @@ test('flashcards: open, flip, advance, and complete', async ({ page }) => {
   await expect(page.getByText('2 / 2')).toBeVisible()
   await page.getByLabel('Next card').click()
   await expect(page.getByText('All done!')).toBeVisible()
+  await expect(page.getByRole('button', { name: /review missed cards/i })).toHaveCount(0)
 
   // Reshuffle restarts the deck
   await page.getByRole('button', { name: /Reshuffle/i }).click()
   await expect(page.getByText('1 / 2')).toBeVisible({ timeout: 10000 })
+})
+
+test('flashcards: rate revealed cards and replay only misses', async ({ page }) => {
+  await page.goto('/')
+  await addWord(page, 'ephemeral')
+  await addWord(page, 'serendipity')
+  await addWord(page, 'mellifluous')
+  await page.getByLabel('Flashcards').click()
+
+  const front = page.getByRole('button', { name: /tap to reveal definition/i })
+  const ratings = page.getByRole('group', { name: 'Rate your recall' })
+  const replay = page.getByRole('button', { name: 'Review missed cards (1)' })
+  const missedCardLabel = (await front.getAttribute('aria-label'))!
+
+  await expect(ratings).toHaveCount(0)
+  await front.click()
+  await ratings.getByRole('button', { name: 'Again' }).click()
+  await expect(page.getByText('2 / 3')).toBeVisible()
+  await expect(ratings).toHaveCount(0)
+
+  await expect(front).toHaveCount(1)
+  await front.click()
+  await ratings.getByRole('button', { name: 'Got it' }).click()
+  await expect(page.getByText('3 / 3')).toBeVisible()
+  await page.getByLabel('Next card').click()
+
+  await replay.click()
+  await expect(page.getByText('1 / 1')).toBeVisible()
+  await expect(front).toHaveAccessibleName(missedCardLabel)
+  await front.click()
+  await ratings.getByRole('button', { name: 'Again' }).click()
+  await replay.click()
+
+  await expect(front).toHaveAccessibleName(missedCardLabel)
+  await front.click()
+  await ratings.getByRole('button', { name: 'Got it' }).click()
+  await expect(page.getByText('All done!')).toBeVisible()
+  await expect(replay).toHaveCount(0)
+  await page.getByRole('button', { name: /reshuffle/i }).click()
+  await expect(page.getByText('1 / 3')).toBeVisible()
 })
 
 test('flashcards: list switcher defaults to All Words', async ({ page }) => {
