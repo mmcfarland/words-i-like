@@ -1,22 +1,41 @@
-.container {
-  padding: var(--space-4);
-  transition: background-color var(--transition-normal);
+.slot {
+  --expanded-top: var(--space-12);
+  --expanded-bottom: var(--space-8);
+  --compact-padding: var(--space-3);
+  --input-padding: var(--space-3);
+  --underline-width: 1.5px;
+  --expanded-input-height: calc(
+    var(--text-3xl) * var(--line-height-normal) + 2 * var(--input-padding) + var(--underline-width)
+  );
+
+  /* Reserve the expanded form's footprint so resizing can't move the feed. */
+  min-height: calc(var(--expanded-top) + var(--expanded-bottom) + var(--expanded-input-height));
+  position: sticky;
+  /* Let the extra top padding scroll away before the form pins. */
+  top: calc(var(--compact-padding) - var(--expanded-top));
+  z-index: 10;
   max-width: var(--content-max-width);
   margin: 0 auto;
   width: 100%;
+  pointer-events: none;
+  transition: top var(--transition-normal);
 }
 
-.prominent {
-  padding-top: var(--space-12);
-  padding-bottom: var(--space-8);
+.container {
+  padding: var(--expanded-top) var(--space-4) var(--expanded-bottom);
+  pointer-events: auto;
+  transition:
+    padding var(--transition-normal),
+    background-color var(--transition-normal);
 }
 
 .compact {
-  position: sticky;
   top: 0;
-  z-index: 10;
-  padding-top: var(--space-3);
-  padding-bottom: var(--space-3);
+}
+
+.compact .container {
+  padding-top: var(--compact-padding);
+  padding-bottom: var(--compact-padding);
   background-color: rgba(250, 248, 255, 0.9);
   backdrop-filter: blur(12px);
 }
@@ -38,19 +57,16 @@
   color: var(--color-text-primary);
   background: transparent;
   caret-color: var(--color-accent);
-  border-bottom: 1.5px solid var(--color-border-subtle);
-  padding-left: var(--space-3);
-  padding-right: var(--space-3);
+  border-bottom: var(--underline-width) solid var(--color-border-subtle);
+  padding: var(--input-padding) var(--space-3);
+  font-size: var(--text-3xl);
+  line-height: var(--line-height-normal);
+  font-weight: var(--font-weight-normal);
   transition:
+    font-size var(--transition-normal),
+    padding var(--transition-normal),
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
-}
-
-.prominent .input {
-  font-size: var(--text-3xl);
-  padding-top: var(--space-3);
-  padding-bottom: var(--space-3);
-  font-weight: var(--font-weight-normal);
 }
 
 .compact .input {

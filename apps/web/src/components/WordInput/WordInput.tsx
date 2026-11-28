@@ -52,30 +52,32 @@ export function WordInput({ onSubmit }: WordInputProps) {
   }, [value, onSubmit])
 
   return (
-    <div className={`${styles.container} ${isScrolled ? styles.compact : styles.prominent}`}>
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <input
-          ref={inputRef}
-          className={styles.input}
-          type="text"
-          autoFocus
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value)
-            if (error)
-              setError(undefined)
-          }}
-          placeholder="Words I like"
-          aria-label="Enter a word"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <SubmitIcon
-          isSubmitting={isSubmitting}
-          disabled={!value.trim()}
-        />
-      </form>
-      {error && <p className={styles.error} role="alert">{error}</p>}
+    <div className={`${styles.slot}${isScrolled ? ` ${styles.compact}` : ''}`}>
+      <div className={styles.container}>
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <input
+            ref={inputRef}
+            className={styles.input}
+            type="text"
+            autoFocus
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value)
+              if (error)
+                setError(undefined)
+            }}
+            placeholder="Words I like"
+            aria-label="Enter a word"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <SubmitIcon
+            isSubmitting={isSubmitting}
+            disabled={!value.trim()}
+          />
+        </form>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+      </div>
     </div>
   )
 }

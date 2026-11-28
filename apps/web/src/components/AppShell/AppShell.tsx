@@ -11,11 +11,8 @@ interface ScrollState {
 
 const ScrollContext = createContext<ScrollState>({ isScrolled: false, scrollY: 0 })
 
-// Hysteresis band: switch to the compact header only after scrolling well past
-// the prominent input, and back to prominent only near the very top. A single
-// threshold here caused a feedback loop — compacting the input shrank the
-// content above the fold, which (via browser scroll anchoring) pushed scrollTop
-// back across the threshold, oscillating and "snapping" the page to the top.
+// Keep the compact header until the user scrolls back near the top, so small
+// direction changes don't reverse the transition around a single threshold.
 const COMPACT_ENTER = 72
 const COMPACT_EXIT = 24
 
