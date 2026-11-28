@@ -37,15 +37,15 @@ export const wordStore = {
   },
 
   async update(id: string, changes: Partial<WordRecord>): Promise<void> {
-    await db.words.update(id, { ...changes, updatedAt: Date.now() })
+    await db.words.update(id, { ...changes, updatedAt: changes.updatedAt ?? Date.now() })
   },
 
   async delete(id: string): Promise<void> {
     await db.words.delete(id)
   },
 
-  async deleteByText(text: string): Promise<void> {
-    await db.words.where('text').equalsIgnoreCase(text).delete()
+  async deleteByText(text: string, deletedAt: number): Promise<void> {
+    await db.words.where('text').equalsIgnoreCase(text).and(word => word.updatedAt <= deletedAt).delete()
   },
 
   async findByText(text: string): Promise<Word | undefined> {

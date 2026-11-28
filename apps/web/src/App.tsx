@@ -20,6 +20,7 @@ import { useSync } from './hooks/useSync'
 import { useWordCollection } from './hooks/useWordCollection'
 import { analytics } from './services/analytics'
 import { authService } from './services/auth'
+import { syncService } from './services/sync'
 
 const AVATAR_POPOVER_SEEN_KEY = 'words-avatar-popover-seen'
 const SWIPE_HINT_SEEN_KEY = 'words-swipe-hint-seen'
@@ -79,6 +80,7 @@ export function App({ initialListId = null }: AppProps) {
     filteredWords,
     addWord,
     deleteWord,
+    restoreWord,
     correctWord,
     toggleExpanded,
     expandedIds,
@@ -248,7 +250,7 @@ export function App({ initialListId = null }: AppProps) {
     if (!wordToDelete)
       return
 
-    await deleteWord(wordId)
+    const deletedAt = await deleteWord(wordId)
 
     const savedWord = wordToDelete
     showToast(
@@ -257,7 +259,7 @@ export function App({ initialListId = null }: AppProps) {
         label: 'Undo',
         onClick: () => {
           void (async () => {
-            await wordStore.add(savedWord)
+            await restoreWord(savedWord, deletedAt)
             refreshWords()
             dismissToast()
           })()
@@ -265,7 +267,7 @@ export function App({ initialListId = null }: AppProps) {
       },
       8000,
     )
-  }, [words, deleteWord, showToast, dismissToast, refreshWords])
+  }, [words, deleteWord, restoreWord, showToast, dismissToast, refreshWords])
 
   useEffect(() => {
     if (hasAppliedListRoute)
@@ -309,36 +311,30 @@ export function App({ initialListId = null }: AppProps) {
     setTimeout(() => setShareFailed(false), 2500)
   }, [selectedList, sharing])
 
-  const handleShareWord = useCallback(async (wordId: string) => {
-    try {
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001'
-      const response = await fetch(`${apiBase}/api/words/${wordId}/share`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.getAuthHeaders(),
-        },
-      })
-      if (!response.ok)
-        return
-      const data = await response.json()
-      const url = `${window.location.origin}/shared/${data.shareToken}`
-      analytics.wordShared()
-      try {
-        await navigator.clipboard.writeText(url)
-        setShareCopied(true)
-        setTimeout(() => setShareCopied(false), 2000)
-      }
-      catch {
-        setShareFailed(true)
-        setTimeout(() => setShareFailed(false), 2500)
-      }
-    }
-    catch {
-      setShareFailed(true)
-      setTimeout(() => setShareFailed(false), 2500)
-    }
-  }, [])
+  const handleShareWord = useCallback(async (wordId: string): Promise<string> => {
+    const word = words.find(word => word.id === wordId)
+    if (!word)
+      throw new Error('Word not found in collection')
+
+    // Locally added words keep their IndexedDB ID even after the server assigns its own.
+    const synced = await syncService.pushAndMerge()
+    const serverWord = synced?.words.find(candidate => candidate.text.toLowerCase() === word.text.toLowerCase())
+    if (!serverWord)
+      throw new Error('Word is not available on the server')
+
+    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+    const response = await fetch(`${apiBase}/api/words/${encodeURIComponent(serverWord.id)}/share`, {
+      method: 'POST',
+      headers: authService.getAuthHeaders(),
+    })
+    if (!response.ok)
+      throw new Error(`Could not create word share link (${response.status})`)
+    const { url } = await response.json()
+    if (typeof url !== 'string' || !url.startsWith('/shared/word/'))
+      throw new Error('Server did not return a word share URL')
+    analytics.wordShared()
+    return new URL(url, window.location.origin).href
+  }, [words])
 
   const handleDeleteFromTopBar = useCallback(async () => {
     if (!selectedList || deletingActiveList)

@@ -1,7 +1,9 @@
 import type { DictionaryMeaning, Word } from '@words/shared'
+import type { PanInfo } from 'framer-motion'
+import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { WordCardProps } from '../WordCard/WordCard'
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
-import { useCallback, useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { WordCard } from '../WordCard'
 import styles from './WordFeed.module.css'
 
@@ -15,7 +17,7 @@ interface WordFeedProps {
   onCorrectWord?: (wordId: string, correctedText: string) => void
   onAssignToList?: (wordId: string) => void
   onExamplesGenerated?: (wordId: string, examples: string[]) => void
-  onShareWord?: (wordId: string) => void
+  onShareWord?: WordCardProps['onShareWord']
   onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
   onSaveLookup?: WordCardProps['onSaveLookup']
   mode?: 'default' | 'shared'
@@ -32,20 +34,55 @@ function supportsFinePointer() {
 const DELETE_DRAG_DISTANCE = -168
 const DELETE_FLICK_DISTANCE = -112
 const DELETE_FLICK_VELOCITY = -1500
+const SWIPE_SLOP = 14
+const CARD_CONTROL = 'button, a, input, select, textarea, [contenteditable="true"]'
 
 function SwipeableCard({ children, onDelete, showSwipeHint, swipeEnabled }: { children: React.ReactNode, onDelete?: () => void, showSwipeHint?: boolean, swipeEnabled: boolean }) {
   const x = useMotionValue(0)
   const deleteOpacity = useTransform(x, [DELETE_DRAG_DISTANCE, -80], [1, 0])
   const deleteScale = useTransform(x, [DELETE_DRAG_DISTANCE, -80], [1, 0.8])
   const prefersReducedMotion = useReducedMotion()
+  const intentRef = useRef<'pending' | 'swipe' | 'ignore'>('ignore')
 
-  const handleDragEnd = useCallback((_: unknown, info: { offset: { x: number }, velocity: { x: number } }) => {
-    const draggedFarEnough = info.offset.x < DELETE_DRAG_DISTANCE
-    const decisiveFlick = info.offset.x < DELETE_FLICK_DISTANCE && info.velocity.x < DELETE_FLICK_VELOCITY
-    if (draggedFarEnough || decisiveFlick) {
-      onDelete?.()
+  function handlePointerDown(event: ReactPointerEvent) {
+    if (!event.isPrimary)
+      return
+    intentRef.current = event.target instanceof Element && event.target.closest(CARD_CONTROL) ? 'ignore' : 'pending'
+  }
+
+  function handlePan(_: PointerEvent, { offset }: PanInfo) {
+    if (intentRef.current === 'pending') {
+      if (offset.x < -SWIPE_SLOP && -offset.x > Math.abs(offset.y) * 1.5) {
+        intentRef.current = 'swipe'
+        x.stop()
+      }
+      else if (Math.abs(offset.y) >= SWIPE_SLOP || offset.x >= SWIPE_SLOP) {
+        intentRef.current = 'ignore'
+      }
     }
-  }, [onDelete])
+    if (intentRef.current === 'swipe') {
+      const distance = Math.min(0, offset.x + SWIPE_SLOP)
+      x.set(distance < -210 ? -210 + (distance + 210) * 0.1 : distance)
+    }
+  }
+
+  function handlePanEnd(event: PointerEvent, { offset, velocity }: PanInfo) {
+    if (intentRef.current !== 'swipe')
+      return
+    const draggedFarEnough = offset.x < DELETE_DRAG_DISTANCE
+    const decisiveFlick = offset.x < DELETE_FLICK_DISTANCE && velocity.x < DELETE_FLICK_VELOCITY
+    if (event.type !== 'pointercancel' && (draggedFarEnough || decisiveFlick))
+      onDelete?.()
+    else
+      animate(x, 0, { duration: prefersReducedMotion ? 0 : 0.2 })
+  }
+
+  function handleClickCapture(event: MouseEvent) {
+    if (event.detail > 0 && intentRef.current === 'swipe') {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
 
   useEffect(() => {
     if (!swipeEnabled || !showSwipeHint || prefersReducedMotion || import.meta.env.MODE === 'test')
@@ -73,11 +110,10 @@ function SwipeableCard({ children, onDelete, showSwipeHint, swipeEnabled }: { ch
       )}
       <motion.div
         style={{ x }}
-        drag={swipeEnabled ? 'x' : false}
-        dragListener={swipeEnabled}
-        dragConstraints={{ left: -210, right: 0 }}
-        dragElastic={0.1}
-        onDragEnd={handleDragEnd}
+        onPointerDownCapture={swipeEnabled ? handlePointerDown : undefined}
+        onPan={swipeEnabled ? handlePan : undefined}
+        onPanEnd={swipeEnabled ? handlePanEnd : undefined}
+        onClickCapture={swipeEnabled ? handleClickCapture : undefined}
         className={styles.swipeContent}
       >
         {children}

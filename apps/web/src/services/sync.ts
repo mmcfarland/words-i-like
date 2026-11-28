@@ -48,7 +48,7 @@ function writePendingDeleted(words: SyncDeletedWord[], userId = authService.getU
 
 async function applyServerDeletedWords(deletedWords: SyncDeletedWord[]): Promise<void> {
   for (const deletedWord of deletedWords) {
-    await wordStore.deleteByText(deletedWord.text)
+    await wordStore.deleteByText(deletedWord.text, deletedWord.deletedAt)
   }
 }
 
@@ -92,7 +92,10 @@ export async function mergeServerWordsToLocal(serverWords: SyncWord[]) {
   const localByText = new Map(localWords.map(w => [w.text.toLowerCase(), w]))
 
   for (const sw of serverWords) {
-    const existing = localByText.get(sw.text.toLowerCase())
+    const key = sw.text.toLowerCase()
+    if (readPendingDeleted().some(deleted => deleted.text.toLowerCase() === key))
+      continue
+    const existing = localByText.get(key)
     if (existing) {
       if (sw.updatedAt > existing.updatedAt) {
         await wordStore.update(existing.id, {
@@ -101,6 +104,7 @@ export async function mergeServerWordsToLocal(serverWords: SyncWord[]) {
           pronunciationAudio: sw.pronunciationAudio ?? existing.pronunciationAudio,
           definitionStatus: sw.definitionStatus,
           examples: sw.examples ?? existing.examples,
+          updatedAt: sw.updatedAt,
         })
       }
     }
@@ -110,78 +114,66 @@ export async function mergeServerWordsToLocal(serverWords: SyncWord[]) {
   }
 }
 
+let syncQueue = Promise.resolve()
+
+function runSync(operation: () => Promise<SyncResponse | null>): Promise<SyncResponse | null> {
+  const token = authService.getToken()
+  if (!token)
+    return Promise.resolve(null)
+
+  // Finish applying each response before taking the next request's local snapshot.
+  const result = syncQueue.then(() => authService.getToken() === token ? operation() : null)
+  syncQueue = result.then(() => {}, () => {})
+  return result
+}
+
 export const syncService = {
-  async pushAndMerge(): Promise<SyncResponse | null> {
-    if (!authService.isAuthenticated())
-      return null
-
-    const localWords = await wordStore.getAll()
-    const pendingDeleted = readPendingDeleted()
-    const syncWords: SyncWord[] = localWords.map(w => ({
-      id: w.id,
-      text: w.text,
-      definitions: w.definitions,
-      pronunciation: w.pronunciation,
-      pronunciationAudio: w.pronunciationAudio,
-      definitionStatus: w.definitionStatus,
-      examples: w.examples,
-      createdAt: w.createdAt,
-      updatedAt: w.updatedAt,
-    }))
-
-    try {
-      const response = await fetch(`${API_URL}/api/sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.getAuthHeaders(),
-        },
-        body: JSON.stringify({
-          words: syncWords,
-          deleted: pendingDeleted,
-          lastSyncedAt: this.getLastSyncedAt(),
-        }),
-      })
-
-      if (!response.ok)
-        return null
-      const result: SyncResponse = await response.json()
-
-      await mergeServerWordsToLocal(result.words)
-      await applyServerDeletedWords(result.deleted)
-      localStorage.setItem(getLastSyncKey(), String(result.syncedAt))
-      writePendingDeleted([])
-      return result
-    }
-    catch {
-      return null
-    }
+  pushAndMerge(): Promise<SyncResponse | null> {
+    return runSync(() => this.sync(true))
   },
 
-  async pull(): Promise<SyncResponse | null> {
-    if (!authService.isAuthenticated())
-      return null
+  pull(): Promise<SyncResponse | null> {
+    return runSync(() => this.sync(false))
+  },
 
+  async sync(forcePush: boolean): Promise<SyncResponse | null> {
     try {
+      const token = authService.getToken()
+      const userId = authService.getUser()?.id
       const since = this.getLastSyncedAt()
-      const url = since
-        ? `${API_URL}/api/sync?since=${since}`
-        : `${API_URL}/api/sync`
+      const headers = authService.getAuthHeaders()
+      const localWords = forcePush || readPendingDeleted(userId).length ? await wordStore.getAll() : null
+      const pendingDeleted = readPendingDeleted(userId)
+      const sentDeletes = new Map(pendingDeleted.map(deleted => [deleted.text.toLowerCase(), deleted.deletedAt]))
+      // A delete can be queued between reading IndexedDB and forming the request.
+      const syncWords = localWords?.filter(word => word.updatedAt > (sentDeletes.get(word.text.toLowerCase()) ?? -Infinity))
 
-      const response = await fetch(url, {
-        headers: authService.getAuthHeaders(),
-      })
+      const response = syncWords
+        ? await fetch(`${API_URL}/api/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ words: syncWords, deleted: pendingDeleted, lastSyncedAt: since }),
+          })
+        : await fetch(since ? `${API_URL}/api/sync?since=${since}` : `${API_URL}/api/sync`, { headers })
 
       if (!response.ok)
         return null
       const result: SyncResponse = await response.json()
+      if (authService.getToken() !== token)
+        return null
 
       await mergeServerWordsToLocal(result.words)
       await applyServerDeletedWords(result.deleted)
-      localStorage.setItem(getLastSyncKey(), String(result.syncedAt))
+      localStorage.setItem(getLastSyncKey(userId), String(result.syncedAt))
+      if (syncWords && sentDeletes.size) {
+        writePendingDeleted(readPendingDeleted(userId).filter(
+          deleted => sentDeletes.get(deleted.text.toLowerCase()) !== deleted.deletedAt,
+        ), userId)
+      }
       return result
     }
-    catch {
+    catch (error) {
+      console.error('Failed to sync words:', error)
       return null
     }
   },

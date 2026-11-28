@@ -26,11 +26,12 @@ export function useSync(
     // Periodic sync
     intervalRef.current = setInterval(() => {
       if (navigator.onLine) {
+        const requestedVersion = lastSeenLocalChangeRef.current
         const syncPromise = hasPendingLocalPushRef.current
           ? syncService.pushAndMerge()
           : syncService.pull()
         syncPromise.then((result) => {
-          if (result)
+          if (result && requestedVersion === lastSeenLocalChangeRef.current)
             hasPendingLocalPushRef.current = false
           onSyncComplete?.()
         })
@@ -64,7 +65,7 @@ export function useSync(
       if (!navigator.onLine)
         return
       syncService.pushAndMerge().then((result) => {
-        if (result)
+        if (result && localChangeVersion === lastSeenLocalChangeRef.current)
           hasPendingLocalPushRef.current = false
         onSyncComplete?.()
       })

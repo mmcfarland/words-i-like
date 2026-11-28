@@ -13,7 +13,7 @@
 .swipeContent {
   position: relative;
   z-index: 1;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 
 .swipeHandle {
@@ -28,7 +28,7 @@
   color: var(--color-text-placeholder);
   opacity: 0.28;
   cursor: ew-resize;
-  touch-action: none;
+  pointer-events: none;
 }
 
 .swipeHandle::before {

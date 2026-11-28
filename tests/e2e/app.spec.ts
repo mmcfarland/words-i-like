@@ -99,3 +99,110 @@ test('words persist across page reloads', async ({ page }) => {
   // Word should still be visible
   await expect(page.getByText('serendipity')).toBeVisible({ timeout: 5000 })
 })
+
+test.describe('mobile word card', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+
+  test.beforeEach(async ({ page }) => {
+    await page.route('https://freedictionaryapi.com/api/v1/entries/en/ephemeral', route => route.fulfill({
+      json: { word: 'ephemeral', entries: [{ partOfSpeech: 'adjective', senses: [{ definition: 'Short-lived.' }] }] },
+    }))
+    await page.goto('/')
+    await page.getByPlaceholder('Words I like').fill('ephemeral')
+    await page.getByPlaceholder('Words I like').press('Enter')
+    await expect(page.getByText('Short-lived.', { exact: true })).toBeVisible()
+  })
+
+  test('resists tiny or vertical movements but still deletes on a deliberate swipe', async ({ page, context }) => {
+    await page.reload()
+    const word = page.getByRole('heading', { name: 'ephemeral' })
+    await word.tap({ trial: true })
+    const initial = (await word.boundingBox())!
+    const start = { x: Math.round(initial.x + initial.width / 2), y: Math.round(initial.y + initial.height / 2) }
+    const session = await context.newCDPSession(page)
+    const startTouch = () => session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+    const stopTouch = () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    async function move(dx: number, dy = 0) {
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: start.x + dx, y: start.y + dy }],
+      })
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+    }
+
+    await startTouch()
+    await move(-10)
+    expect((await word.boundingBox())!.x).toBeCloseTo(initial.x, 0)
+    await stopTouch()
+
+    await startTouch()
+    await move(-7, 28)
+    expect((await word.boundingBox())!.x).toBeCloseTo(initial.x, 0)
+    await stopTouch()
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+
+    await startTouch()
+    await move(-25)
+    await move(-45)
+    expect((await word.boundingBox())!.x).toBeLessThan(initial.x - 20)
+    await stopTouch()
+    await expect.poll(async () => (await word.boundingBox())!.x).toBeCloseTo(initial.x, 0)
+
+    await startTouch()
+    for (const dx of [-20, -45, -90, -140, -185])
+      await move(dx)
+    expect((await word.boundingBox())!.x).toBeLessThan(initial.x - 150)
+    await stopTouch()
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+    await expect(word).toHaveCount(0)
+  })
+
+  test('a tap on Share uses the server word ID and offers a link if copying fails', async ({ page }) => {
+    const heading = page.getByRole('heading', { name: 'ephemeral' })
+    const share = page.getByRole('button', { name: 'Share word', exact: true })
+    await heading.tap()
+    await expect(share).toHaveCount(0)
+
+    const user = { id: 'test-user', googleId: 'test-google', displayName: 'Test User', avatarUrl: null }
+    await page.route('**/auth/me', route => route.fulfill({ json: user }))
+    await page.route('**/api/sync', route => route.fulfill({
+      json: {
+        words: [{ ...route.request().postDataJSON().words[0], id: 'server-word-id' }],
+        deleted: [],
+        syncedAt: Date.now(),
+      },
+    }))
+    await page.route('**/api/words/*/share', route => route.fulfill({
+      status: route.request().url().endsWith('/server-word-id/share') ? 200 : 404,
+      json: { url: '/shared/word/test-token' },
+    }))
+    await page.route('**/shared/word/test-token', (route) => {
+      if (route.request().isNavigationRequest())
+        return route.continue()
+      return route.fulfill({
+        json: { text: 'ephemeral', definitions: [], pronunciation: null, definitionStatus: 'found' },
+      })
+    })
+    await page.addInitScript((profile) => {
+      localStorage.setItem('words-auth-token', 'test-token')
+      localStorage.setItem('words-auth-user', JSON.stringify(profile))
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async () => { throw new Error('Clipboard permission denied') } },
+      })
+    }, user)
+    await page.reload()
+    await heading.tap()
+    await expect(share).toBeVisible()
+    expect((await share.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+    const [request] = await Promise.all([
+      page.waitForRequest('**/api/words/server-word-id/share'),
+      share.tap(),
+    ])
+    expect(request.method()).toBe('POST')
+    const link = page.getByRole('textbox', { name: 'Word share link' })
+    await expect(link).toHaveValue(new URL('/shared/word/test-token', page.url()).href)
+    await expect(link).not.toBeEditable()
+    await page.goto(await link.inputValue())
+    await expect(heading).toBeVisible()
+  })
+})

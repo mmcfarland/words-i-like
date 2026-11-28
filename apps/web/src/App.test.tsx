@@ -148,7 +148,9 @@ describe('app', () => {
         fireEvent.click(undo)
         vi.useRealTimers()
         await waitFor(() => expect(undo).not.toBeInTheDocument())
-        expect(await db.words.get('word-1')).toMatchObject({ text: 'ephemeral' })
+        const restored = await db.words.get('word-1')
+        expect(restored).toMatchObject({ text: 'ephemeral' })
+        expect(restored?.updatedAt).toBeGreaterThan(now)
       }
       else {
         act(() => vi.advanceTimersByTime(1))

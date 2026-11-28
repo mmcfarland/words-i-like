@@ -72,4 +72,32 @@ describe('useSync', () => {
 
     unmount()
   })
+
+  it('retries a newer local change even after an older push succeeds', async () => {
+    const { rerender } = renderHook(
+      ({ localChangeVersion }) => useSync(true, undefined, localChangeVersion),
+      { initialProps: { localChangeVersion: 0 } },
+    )
+    let completeOlderPush!: () => void
+    const olderPush = new Promise<void>((resolve) => {
+      completeOlderPush = resolve
+    })
+    vi.mocked(syncService.pushAndMerge).mockImplementationOnce(async () => {
+      await olderPush
+      return { words: [], deleted: [], syncedAt: 1000 }
+    })
+
+    rerender({ localChangeVersion: 1 })
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    rerender({ localChangeVersion: 2 })
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(syncService.pushAndMerge).toHaveBeenCalledTimes(3)
+
+    await act(async () => {
+      completeOlderPush()
+    })
+    await act(() => vi.advanceTimersByTimeAsync(54_000))
+    expect(syncService.pushAndMerge).toHaveBeenCalledTimes(4)
+    expect(syncService.pull).not.toHaveBeenCalled()
+  })
 })

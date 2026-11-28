@@ -161,25 +161,112 @@ describe('mergeServerWordsToLocal', () => {
 })
 
 describe('syncService contract alignment', () => {
-  it('sends pending deleted tombstones and clears queue after successful push', async () => {
+  it.each(['pushAndMerge', 'pull'] as const)('does not resurrect a word deleted during %s', async (method) => {
+    authService.setAuth('token-user-1', makeUser('user-1'))
+    const word = makeWord({ id: 'w1', text: 'hello', updatedAt: 1000 })
+    await wordStore.add(word)
+
+    let releaseResponse!: () => void
+    const canRespond = new Promise<void>((resolve) => {
+      releaseResponse = resolve
+    })
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => {
+        await canRespond
+        return {
+          ok: true,
+          json: async () => ({ words: [makeSyncWord({ text: 'HELLO', updatedAt: 2500 })], deleted: [], syncedAt: 3000 }),
+        }
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ words: [], deleted: [{ text: 'hello', deletedAt: 2000 }], syncedAt: 4000 }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const inFlight = syncService[method]()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    queueDeletedWord(word.text, 2000)
+    await wordStore.delete(word.id)
+
+    releaseResponse()
+    await inFlight
+    expect(await wordStore.getAll()).toEqual([])
+    await syncService.pull()
+
+    const retryRequest = fetchMock.mock.calls[1][1]
+    expect(retryRequest.method).toBe('POST')
+    expect(JSON.parse(retryRequest.body)).toMatchObject({
+      words: [],
+      deleted: [{ text: 'hello', deletedAt: 2000 }],
+    })
+  })
+
+  it('preserves and pushes an explicit restore made while the delete push is in flight', async () => {
+    authService.setAuth('token-user-1', makeUser('user-1'))
+    const restored = makeWord({ id: 'w1', text: 'hello', updatedAt: 2001 })
+    queueDeletedWord(restored.text, 2000)
+
+    let releaseResponse!: () => void
+    const canRespond = new Promise<void>((resolve) => {
+      releaseResponse = resolve
+    })
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => {
+        await canRespond
+        return {
+          ok: true,
+          json: async () => ({ words: [], deleted: [{ text: 'hello', deletedAt: 2000 }], syncedAt: 3000 }),
+        }
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ words: [makeSyncWord({ text: 'hello', updatedAt: 4000 })], deleted: [], syncedAt: 4000 }),
+      })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const deleting = syncService.pushAndMerge()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await wordStore.add(restored)
+    const restoring = syncService.pushAndMerge()
+    releaseResponse()
+    await deleting
+    expect(await wordStore.findByText('hello')).toMatchObject({ id: restored.id })
+    await restoring
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+      words: [{ id: restored.id, text: 'hello', updatedAt: 2001 }],
+      deleted: [],
+    })
+  })
+
+  it('acknowledges only the deletion version sent in a successful push', async () => {
     authService.setAuth('token-user-1', makeUser('user-1'))
     await wordStore.add(makeWord({ id: 'w1', text: 'hello' }))
     queueDeletedWord('ghost', 1234)
 
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ words: [], deleted: [], syncedAt: 5000 }),
-    })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => {
+          queueDeletedWord('ghost', 2345)
+          return { words: [], deleted: [], syncedAt: 5000 }
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        json: async () => ({ words: [], deleted: [], syncedAt: 6000 }),
+      })
     vi.stubGlobal('fetch', fetchMock)
 
     await syncService.pushAndMerge()
     await syncService.pushAndMerge()
+    await syncService.pushAndMerge()
 
-    const firstPayload = JSON.parse(fetchMock.mock.calls[0][1].body as string)
-    const secondPayload = JSON.parse(fetchMock.mock.calls[1][1].body as string)
-
-    expect(firstPayload.deleted).toEqual([{ text: 'ghost', deletedAt: 1234 }])
-    expect(secondPayload.deleted).toEqual([])
+    expect(fetchMock.mock.calls.map(([, request]) => JSON.parse(request.body).deleted)).toEqual([
+      [{ text: 'ghost', deletedAt: 1234 }],
+      [{ text: 'ghost', deletedAt: 2345 }],
+      [],
+    ])
   })
 
   it('stores sync cursor per-user namespace', async () => {
@@ -209,7 +296,7 @@ describe('syncService contract alignment', () => {
 
   it('applies deleted tombstones returned by pull responses', async () => {
     authService.setAuth('token-user-1', makeUser('user-1'))
-    await wordStore.add(makeWord({ id: 'w1', text: 'hello' }))
+    await wordStore.add(makeWord({ id: 'w1', text: 'hello', updatedAt: 1000 }))
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

@@ -35,7 +35,8 @@ export interface WordCollectionResult {
   words: Word[]
   filteredWords: Word[]
   addWord: (text: string, lookup?: LookupResult) => Promise<{ isDuplicate: boolean, existingId?: string }>
-  deleteWord: (id: string) => Promise<void>
+  deleteWord: (id: string) => Promise<number>
+  restoreWord: (word: Word, deletedAt: number) => Promise<void>
   correctWord: (id: string, correctedText: string) => Promise<void>
   toggleExpanded: (id: string) => void
   expandedIds: Set<string>
@@ -167,8 +168,9 @@ export function useWordCollection(): WordCollectionResult {
 
   const deleteWord = useCallback(async (id: string) => {
     const existing = words.find(word => word.id === id)
+    const deletedAt = Math.max(Date.now(), existing?.updatedAt ?? 0)
     if (existing)
-      queueDeletedWord(existing.text)
+      queueDeletedWord(existing.text, deletedAt)
     await wordStore.delete(id)
     analytics.wordDeleted()
     setWords(prev => prev.filter(w => w.id !== id))
@@ -178,7 +180,14 @@ export function useWordCollection(): WordCollectionResult {
       return next
     })
     markLocalChange()
+    return deletedAt
   }, [words, markLocalChange])
+
+  const restoreWord = useCallback(async (word: Word, deletedAt: number) => {
+    const restored = { ...word, updatedAt: Math.max(Date.now(), deletedAt + 1) }
+    await wordStore.add(restored)
+    markLocalChange()
+  }, [markLocalChange])
 
   const correctWord = useCallback(async (id: string, correctedText: string) => {
     analytics.wordCorrected()
@@ -228,6 +237,7 @@ export function useWordCollection(): WordCollectionResult {
     filteredWords,
     addWord,
     deleteWord,
+    restoreWord,
     correctWord,
     toggleExpanded,
     expandedIds,

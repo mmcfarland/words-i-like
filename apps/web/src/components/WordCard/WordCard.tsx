@@ -24,7 +24,7 @@ export interface WordCardProps {
   onAssignToList?: (wordId: string) => void
   onExamplesGenerated?: (wordId: string, examples: string[]) => void
   onCorrectWord?: (wordId: string, correctedText: string) => void
-  onShareWord?: (wordId: string) => void
+  onShareWord?: (wordId: string) => Promise<string>
   onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
   onSaveLookup?: (text: string, lookup: LookupResult) => Promise<{ isDuplicate: boolean } | undefined>
 }
@@ -152,6 +152,8 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
   const [examplesError, setExamplesError] = useState<string | null>(null)
   const [showAuthTooltip, setShowAuthTooltip] = useState(false)
   const [showAttribution, setShowAttribution] = useState(false)
+  const [shareStatus, setShareStatus] = useState<'creating' | 'copied' | 'manual' | 'error'>()
+  const [shareUrl, setShareUrl] = useState('')
   const [suggestions, setSuggestions] = useState<string[]>([])
   const [addedFeedback, setAddedFeedback] = useState(false)
   const isAuthenticated = authService.isAuthenticated()
@@ -422,10 +424,32 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
                 {wordId && isAuthenticated && onShareWord && (
                   <button
                     type="button"
-                    className={styles.attributionToggle}
-                    onClick={(e) => {
+                    className={`${styles.attributionToggle} ${styles.shareWordButton}`}
+                    disabled={shareStatus === 'creating'}
+                    onClick={async (e) => {
                       e.stopPropagation()
-                      onShareWord(wordId)
+                      setShareStatus('creating')
+                      let url: string
+                      try {
+                        url = await onShareWord(wordId)
+                      }
+                      catch (error) {
+                        console.error('Failed to share word:', error)
+                        setShareStatus('error')
+                        return
+                      }
+                      setShareUrl(url)
+                      if (!navigator.clipboard) {
+                        setShareStatus('manual')
+                        return
+                      }
+                      try {
+                        await navigator.clipboard.writeText(url)
+                        setShareStatus('copied')
+                      }
+                      catch {
+                        setShareStatus('manual')
+                      }
                     }}
                     aria-label="Share word"
                   >
@@ -461,6 +485,19 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
                       {'Powered by '}
                       <a href="https://freedictionaryapi.com" target="_blank" rel="noopener noreferrer">FreeDictionaryAPI.com</a>
                     </p>
+                  </div>
+                )}
+                {shareStatus && (
+                  <div className={styles.shareFeedback} onClick={e => e.stopPropagation()}>
+                    <p role="status">
+                      {shareStatus === 'creating' && 'Creating share link…'}
+                      {shareStatus === 'copied' && 'Word link copied.'}
+                      {shareStatus === 'manual' && 'Copy the word link below.'}
+                      {shareStatus === 'error' && 'Could not create a share link. Try again when online.'}
+                    </p>
+                    {shareStatus === 'manual' && (
+                      <input aria-label="Word share link" value={shareUrl} readOnly onFocus={e => e.currentTarget.select()} />
+                    )}
                   </div>
                 )}
               </div>

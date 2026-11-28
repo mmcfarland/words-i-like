@@ -474,6 +474,7 @@
 .attributionWrap {
   position: relative;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
   margin-top: var(--space-3);
@@ -498,6 +499,25 @@
 .attributionToggle:hover {
   opacity: 1;
   color: var(--color-text-muted);
+}
+
+.shareWordButton {
+  width: 44px;
+  height: 44px;
+  touch-action: manipulation;
+}
+
+.shareFeedback {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  margin-top: var(--space-2);
+}
+
+.shareFeedback input {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--color-accent-soft);
+  border-radius: var(--radius-md);
 }
 
 .attributionPopover {
