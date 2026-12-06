@@ -152,7 +152,7 @@ These are used by `scripts/deploy.sh` and loaded from `.env.local` (gitignored):
 ## What Works Without Configuration
 
 The frontend works fully out of the box — no credentials, no backend, no Docker needed:
-- Word entry with dictionary lookup (Free Dictionary API — no key). In expanded word cards, recognized dictionary-tagged forms and simple adjective cross-references can open an inline definition. Use **Add** in the preview to save the looked-up word separately to the current editable list or your collection.
+- Word entry with dictionary lookup (Free Dictionary API — no key). In expanded word cards, recognized dictionary-tagged forms and simple adjective cross-references can open an inline definition. Use **Add** in the preview to save the looked-up word separately to the current editable list or your collection. Typing, choosing a spelling suggestion, or adding from a preview reuses an already saved word instead of duplicating it. When a suggestion is already saved, the original misspelling is left unchanged.
 - Local persistence (IndexedDB via Dexie.js)
 - Spell suggestions (Datamuse API — no key)
 - Pronunciation audio playback

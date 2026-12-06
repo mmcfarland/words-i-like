@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../db/schema'
+import { authService } from '../services/auth'
+import { syncService } from '../services/sync'
 import { useWordCollection } from './useWordCollection'
 import 'fake-indexeddb/auto'
 
@@ -18,6 +20,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await db.words.clear()
+  localStorage.clear()
+  vi.unstubAllGlobals()
 })
 
 describe('useWordCollection', () => {
@@ -58,7 +62,7 @@ describe('useWordCollection', () => {
 
     await act(async () => {
       const res = await result.current.addWord('test')
-      expect(res.isDuplicate).toBe(false)
+      expect(res?.isDuplicate).toBe(false)
     })
 
     expect(result.current.words).toHaveLength(1)
@@ -70,24 +74,63 @@ describe('useWordCollection', () => {
     expect(stored[0].text).toBe('test')
   })
 
-  it('detects duplicate words', async () => {
+  it('does not insert overlapping adds of the same normalized word', async () => {
     const { result } = renderHook(() => useWordCollection())
 
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 50))
+      const [first, second] = await Promise.all([result.current.addWord(' Hello '), result.current.addWord('hello')])
+      expect(first).toMatchObject({ isDuplicate: false })
+      expect(second).toEqual({ isDuplicate: true, wordId: first?.wordId })
     })
+    expect(await db.words.count()).toBe(1)
+  })
+
+  it('leaves the typo and saved word intact when a suggestion is already saved', async () => {
+    const { result } = renderHook(() => useWordCollection())
+    await act(async () => {
+      await result.current.addWord('hello')
+      await result.current.addWord('helo', { status: 'not_found', meanings: [] })
+    })
+    const typo = result.current.words.find(word => word.text === 'helo')!
+    await act(async () => {
+      await result.current.addWord(' HELLO ', undefined, typo.id)
+    })
+    expect((await db.words.toArray()).map(word => word.text).sort()).toEqual(['hello', 'helo'])
+  })
+
+  it('keeps the other saved row when deleting one legacy duplicate and syncing', async () => {
+    const original = { text: 'hello', definitionStatus: 'found' as const, definitions: [], createdAt: 1, updatedAt: 1 }
+    await db.words.bulkAdd([{ ...original, id: 'first' }, { ...original, id: 'second' }])
+    authService.setAuth('test-token', { id: 'user', displayName: 'User', googleId: 'test-google', avatarUrl: null })
+    const { result } = renderHook(() => useWordCollection())
+    await act(async () => {
+      await result.current.refreshWords()
+    })
+    const fetchMock = vi.fn(async (_url: string, request: RequestInit) => {
+      const { deleted } = JSON.parse(String(request.body))
+      return { ok: true, json: async () => ({ words: [], deleted, syncedAt: Date.now() }) }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    let deletion!: Awaited<ReturnType<typeof result.current.deleteWord>>
+    await act(async () => {
+      deletion = await result.current.deleteWord('first')
+      await syncService.pushAndMerge()
+    })
+    expect((await db.words.toArray()).map(word => word.id)).toEqual(['second'])
 
     await act(async () => {
-      await result.current.addWord('Hello')
+      await result.current.restoreWord({ ...original, id: 'first' }, deletion)
     })
+    expect(await db.words.get('first')).toBeDefined()
 
     await act(async () => {
-      const res = await result.current.addWord('hello')
-      expect(res.isDuplicate).toBe(true)
+      await result.current.deleteWord('first')
+      await result.current.deleteWord('second')
+      await syncService.pushAndMerge()
     })
-
-    const stored = await db.words.toArray()
-    expect(stored).toHaveLength(1)
+    const requests = fetchMock.mock.calls.map(([, request]) => JSON.parse(String(request.body)))
+    expect(requests[0].deleted).toEqual([])
+    expect(requests[1].deleted).toEqual([expect.objectContaining({ text: 'hello' })])
   })
 
   it('toggles expanded state', async () => {

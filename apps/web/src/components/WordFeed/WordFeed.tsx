@@ -1,4 +1,4 @@
-import type { DictionaryMeaning, Word } from '@words/shared'
+import type { Word } from '@words/shared'
 import type { PanInfo } from 'framer-motion'
 import type { MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { WordCardProps } from '../WordCard/WordCard'
@@ -18,7 +18,7 @@ interface WordFeedProps {
   onAssignToList?: (wordId: string) => void
   onExamplesGenerated?: (wordId: string, examples: string[]) => void
   onShareWord?: WordCardProps['onShareWord']
-  onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
+  onAddWord?: WordCardProps['onAddWord']
   onSaveLookup?: WordCardProps['onSaveLookup']
   mode?: 'default' | 'shared'
 }

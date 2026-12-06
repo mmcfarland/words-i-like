@@ -81,7 +81,6 @@ export function App({ initialListId = null }: AppProps) {
     addWord,
     deleteWord,
     restoreWord,
-    correctWord,
     toggleExpanded,
     expandedIds,
     isLoading,
@@ -151,33 +150,31 @@ export function App({ initialListId = null }: AppProps) {
     setSearchQuery(debouncedQuery)
   }, [debouncedQuery, setSearchQuery])
 
-  const handleSubmit = useCallback(async (text: string, lookup?: LookupResult) => {
+  const handleSubmit = useCallback(async (text: string, lookup?: LookupResult, correctionId?: string) => {
     const trimmedText = text.trim()
     if (!trimmedText)
       return
     const hadNoWords = words.length === 0
-    const result = await addWord(trimmedText, lookup)
+    const result = await addWord(trimmedText, lookup, correctionId)
+    if (!result)
+      return
 
-    if (!result.isDuplicate) {
+    if (result.isDuplicate) {
+      showToast(`"${trimmedText.toLowerCase()}" is already in your collection`)
+      const el = document.querySelector(`[data-word-id="${result.wordId}"]`)
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    }
+    else if (correctionId) {
+      analytics.wordCorrected()
+    }
+    else {
       analytics.wordAdded(trimmedText)
       // Scroll to top so the new word is immediately visible
       document.querySelector('main')?.scrollTo?.({ top: 0, behavior: 'instant' as ScrollBehavior })
     }
-    else {
-      // Scroll to the existing word and show toast
-      showToast(`"${trimmedText.toLowerCase()}" is already in your collection`)
-      if (result.existingId) {
-        const el = document.querySelector(`[data-word-id="${result.existingId}"]`)
-        el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-      }
-    }
-
     if (selectedList) {
-      const targetWord = await wordStore.findByText(trimmedText)
-      if (targetWord) {
-        await assignWordToList(targetWord.id, selectedList.id)
-        await refreshWords()
-      }
+      await assignWordToList(result.wordId, selectedList.id)
+      await refreshWords()
     }
 
     if (hadNoWords && !result.isDuplicate && localStorage.getItem(SWIPE_HINT_SEEN_KEY) !== 'true') {
@@ -190,6 +187,16 @@ export function App({ initialListId = null }: AppProps) {
     }
     return result
   }, [addWord, assignWordToList, isAuthenticated, refreshWords, selectedList, words.length, showToast])
+
+  const handleCorrectWord = useCallback(async (id: string, text: string) => {
+    try {
+      await handleSubmit(text, undefined, id)
+    }
+    catch (error) {
+      console.error('Failed to save spelling correction:', error)
+      showToast('Could not save spelling correction.')
+    }
+  }, [handleSubmit, showToast])
 
   const handleSearchDismiss = useCallback(() => {
     deactivateSearch()
@@ -250,7 +257,7 @@ export function App({ initialListId = null }: AppProps) {
     if (!wordToDelete)
       return
 
-    const deletedAt = await deleteWord(wordId)
+    const deletion = await deleteWord(wordId)
 
     const savedWord = wordToDelete
     showToast(
@@ -259,7 +266,7 @@ export function App({ initialListId = null }: AppProps) {
         label: 'Undo',
         onClick: () => {
           void (async () => {
-            await restoreWord(savedWord, deletedAt)
+            await restoreWord(savedWord, deletion)
             refreshWords()
             dismissToast()
           })()
@@ -436,7 +443,7 @@ export function App({ initialListId = null }: AppProps) {
         expandedIds={expandedIds}
         onToggle={toggleExpanded}
         onDelete={handleDeleteWord}
-        onCorrectWord={correctWord}
+        onCorrectWord={handleCorrectWord}
         onAssignToList={handleAssignToList}
         onExamplesGenerated={handleExamplesGenerated}
         onShareWord={handleShareWord}

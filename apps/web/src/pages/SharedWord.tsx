@@ -1,7 +1,6 @@
 import type { DefinitionStatus, DictionaryMeaning } from '@words/shared'
 import { useCallback, useEffect, useState } from 'react'
 import { WordCard } from '../components/WordCard'
-import { wordStore } from '../db'
 import { useWordCollection } from '../hooks/useWordCollection'
 import { analytics } from '../services/analytics'
 import styles from './SharedList.module.css'
@@ -54,24 +53,11 @@ export function SharedWord({ token }: SharedWordProps) {
   const [loading, setLoading] = useState(true)
 
   const handleAddWord = useCallback(async (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => {
-    try {
-      const now = Date.now()
-      await wordStore.add({
-        id: crypto.randomUUID(),
-        text,
-        definitions,
-        pronunciation,
-        pronunciationAudio,
-        definitionStatus: 'found',
-        createdAt: now,
-        updatedAt: now,
-      })
+    const saved = await saveLookup(text, { status: 'found', meanings: definitions, pronunciation, pronunciationAudio, sourceUrl: data?.sourceUrl })
+    if (saved && !saved.isDuplicate)
       analytics.wordAdopted()
-    }
-    catch {
-      // Word may already exist locally
-    }
-  }, [])
+    return saved
+  }, [data?.sourceUrl, saveLookup])
 
   const fetchWord = useCallback(async () => {
     try {

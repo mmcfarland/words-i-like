@@ -77,9 +77,9 @@ describe('wordStore', () => {
   })
 
   it('gets pending words only', async () => {
-    await wordStore.add(makeWord({ id: 'w1', definitionStatus: 'found' }))
-    await wordStore.add(makeWord({ id: 'w2', definitionStatus: 'pending' }))
-    await wordStore.add(makeWord({ id: 'w3', definitionStatus: 'not_found' }))
+    await wordStore.add(makeWord({ id: 'w1', text: 'found', definitionStatus: 'found' }))
+    await wordStore.add(makeWord({ id: 'w2', text: 'pending', definitionStatus: 'pending' }))
+    await wordStore.add(makeWord({ id: 'w3', text: 'missing', definitionStatus: 'not_found' }))
     const pending = await wordStore.getPending()
     expect(pending).toHaveLength(1)
     expect(pending[0].id).toBe('w2')

@@ -93,7 +93,8 @@ export async function mergeServerWordsToLocal(serverWords: SyncWord[]) {
 
   for (const sw of serverWords) {
     const key = sw.text.toLowerCase()
-    if (readPendingDeleted().some(deleted => deleted.text.toLowerCase() === key))
+    const isPendingDelete = () => readPendingDeleted().some(deleted => deleted.text.toLowerCase() === key)
+    if (isPendingDelete())
       continue
     const existing = localByText.get(key)
     if (existing) {
@@ -109,7 +110,7 @@ export async function mergeServerWordsToLocal(serverWords: SyncWord[]) {
       }
     }
     else {
-      await wordStore.add(syncWordToLocal(sw))
+      await wordStore.add(syncWordToLocal(sw), { shouldInsert: () => !isPendingDelete() })
     }
   }
 }

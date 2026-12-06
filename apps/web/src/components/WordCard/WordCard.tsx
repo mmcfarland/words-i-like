@@ -25,7 +25,7 @@ export interface WordCardProps {
   onExamplesGenerated?: (wordId: string, examples: string[]) => void
   onCorrectWord?: (wordId: string, correctedText: string) => void
   onShareWord?: (wordId: string) => Promise<string>
-  onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => void
+  onAddWord?: (text: string, definitions: DictionaryMeaning[], pronunciation?: string, pronunciationAudio?: string) => Promise<{ isDuplicate: boolean } | undefined>
   onSaveLookup?: (text: string, lookup: LookupResult) => Promise<{ isDuplicate: boolean } | undefined>
 }
 
@@ -155,7 +155,7 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
   const [shareStatus, setShareStatus] = useState<'creating' | 'copied' | 'manual' | 'error'>()
   const [shareUrl, setShareUrl] = useState('')
   const [suggestions, setSuggestions] = useState<string[]>([])
-  const [addedFeedback, setAddedFeedback] = useState(false)
+  const [addedFeedback, setAddedFeedback] = useState<'saving' | 'saved' | 'duplicate' | 'error'>()
   const isAuthenticated = authService.isAuthenticated()
   const signInTooltipId = wordId ? `ai-signin-tooltip-${wordId}` : undefined
   const toggle = useCallback(() => setIsExpanded(prev => !prev), [])
@@ -259,18 +259,23 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
         {onAddWord && (
           <button
             type="button"
-            className={`${styles.addButton}${addedFeedback ? ` ${styles.addButtonDone}` : ''}`}
-            aria-label={addedFeedback ? 'Added to collection' : 'Add to my collection'}
-            onClick={(e) => {
+            className={`${styles.addButton}${addedFeedback === 'saved' ? ` ${styles.addButtonDone}` : ''}`}
+            aria-label="Add to my collection"
+            disabled={addedFeedback === 'saving'}
+            onClick={async (e) => {
               e.stopPropagation()
-              if (addedFeedback)
-                return
-              onAddWord(text, meanings, pronunciation, pronunciationAudio)
-              setAddedFeedback(true)
-              window.setTimeout(() => setAddedFeedback(false), 1800)
+              setAddedFeedback('saving')
+              try {
+                const saved = await onAddWord(text, meanings, pronunciation, pronunciationAudio)
+                setAddedFeedback(saved ? (saved.isDuplicate ? 'duplicate' : 'saved') : 'error')
+              }
+              catch (error) {
+                console.error('Failed to add shared word:', error)
+                setAddedFeedback('error')
+              }
             }}
           >
-            {addedFeedback
+            {addedFeedback === 'saved'
               ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
               : (
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -281,6 +286,15 @@ export function WordCard({ text, meanings, pronunciation, pronunciationAudio, de
           </button>
         )}
       </div>
+
+      {addedFeedback && (
+        <p role="status">
+          {addedFeedback === 'saving' && 'Saving word…'}
+          {addedFeedback === 'saved' && 'Added to collection.'}
+          {addedFeedback === 'duplicate' && 'Already in your collection.'}
+          {addedFeedback === 'error' && 'Could not add word. Try again.'}
+        </p>
+      )}
 
       {listNames.length > 0 && (
         <div className={styles.listTags}>

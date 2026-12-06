@@ -1,11 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '../db'
 import { SharedWord } from './SharedWord'
 
 const fetchMock = vi.hoisted(() => vi.fn())
 
 describe('sharedWord', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await db.words.clear()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -42,5 +44,16 @@ describe('sharedWord', () => {
     expect(screen.queryByText('Generate examples')).not.toBeInTheDocument()
     expect(screen.queryByText('Regenerate examples')).not.toBeInTheDocument()
     expect(screen.queryByText('Add to list')).not.toBeInTheDocument()
+
+    const add = screen.getByRole('button', { name: 'Add to my collection' })
+    fireEvent.click(add)
+    expect(await screen.findByText('Added to collection.')).toBeVisible()
+    fireEvent.click(add)
+    expect(await screen.findByText('Already in your collection.')).toBeVisible()
+    expect(await db.words.toArray()).toEqual([expect.objectContaining({
+      text: 'ephemeral',
+      pronunciation: '/əˈfɛ.mə.ɹəl/',
+      definitionStatus: 'found',
+    })])
   })
 })

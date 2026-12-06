@@ -34,10 +34,9 @@ function wordMatchesSearch(word: Word, query: string): boolean {
 export interface WordCollectionResult {
   words: Word[]
   filteredWords: Word[]
-  addWord: (text: string, lookup?: LookupResult) => Promise<{ isDuplicate: boolean, existingId?: string }>
-  deleteWord: (id: string) => Promise<number>
-  restoreWord: (word: Word, deletedAt: number) => Promise<void>
-  correctWord: (id: string, correctedText: string) => Promise<void>
+  addWord: (text: string, lookup?: LookupResult, correctionId?: string) => Promise<{ isDuplicate: boolean, wordId: string } | undefined>
+  deleteWord: (id: string) => Promise<{ deletedAt: number, hadDuplicate: boolean }>
+  restoreWord: (word: Word, deletion: { deletedAt: number, hadDuplicate: boolean }) => Promise<void>
   toggleExpanded: (id: string) => void
   expandedIds: Set<string>
   isLoading: boolean
@@ -101,41 +100,51 @@ export function useWordCollection(): WordCollectionResult {
     setLocalChangeVersion(prev => prev + 1)
   }, [])
 
-  const addWord = useCallback(async (text: string, lookup?: LookupResult): Promise<{ isDuplicate: boolean, existingId?: string }> => {
-    const existing = await wordStore.findByText(text.trim())
-
-    if (existing) {
-      setExpandedIds(prev => new Set(prev).add(existing.id))
-      return { isDuplicate: true, existingId: existing.id }
-    }
+  const addWord = useCallback(async (text: string, lookup?: LookupResult, correctionId?: string) => {
+    const normalized = text.trim().toLowerCase()
+    if (!normalized)
+      return
 
     const now = Date.now()
-    const newWord: Word = {
-      id: generateId(),
-      text: text.trim().toLowerCase(),
-      definitions: [],
-      definitionStatus: 'pending',
+    const saved = await wordStore.add({
+      id: correctionId ?? generateId(),
+      text: normalized,
+      definitions: lookup?.meanings ?? [],
+      definitionStatus: lookup?.status ?? 'pending',
+      pronunciation: lookup?.pronunciation,
+      pronunciationAudio: lookup?.pronunciationAudio,
+      sourceUrl: lookup?.sourceUrl,
+      examples: lookup?.examples,
       createdAt: now,
       updatedAt: now,
+    }, { correction: correctionId ? { id: correctionId, onLastRemoved: queueDeletedWord } : undefined })
+    if (!saved)
+      return
+    const { word: newWord, isDuplicate } = saved
+    if (isDuplicate) {
+      setExpandedIds(prev => new Set(prev).add(newWord.id))
+      return { isDuplicate, wordId: newWord.id }
     }
 
-    // Save to IndexedDB immediately
-    await wordStore.add(newWord)
-    setWords(prev => [newWord, ...prev])
+    setWords(prev => correctionId
+      ? prev.map(word => word.id === newWord.id ? newWord : word)
+      : [newWord, ...prev])
     markLocalChange()
 
-    // Fetch definition
-    const result = lookup ?? await lookupWord(text)
-    if (result.status === 'found')
+    const result = lookup ?? await lookupWord(normalized)
+    if (!correctionId && result.status === 'found')
       analytics.definitionFound('primary')
-    else if (result.status === 'not_found')
+    else if (!correctionId && result.status === 'not_found')
       analytics.definitionNotFound()
+    if (lookup)
+      return { isDuplicate: false, wordId: newWord.id }
     const updates = {
       definitions: result.meanings,
       pronunciation: result.pronunciation,
       pronunciationAudio: result.pronunciationAudio,
       definitionStatus: result.status,
       sourceUrl: result.sourceUrl,
+      updatedAt: Math.max(Date.now(), newWord.updatedAt),
       ...(result.examples?.length ? { examples: result.examples } : {}),
     }
 
@@ -144,13 +153,13 @@ export function useWordCollection(): WordCollectionResult {
     setWords(prev =>
       prev.map(w =>
         w.id === newWord.id
-          ? { ...w, ...updates, updatedAt: Date.now() }
+          ? { ...w, ...updates }
           : w,
       ),
     )
     markLocalChange()
 
-    return { isDuplicate: false }
+    return { isDuplicate: false, wordId: newWord.id }
   }, [markLocalChange])
 
   const toggleExpanded = useCallback((id: string) => {
@@ -167,11 +176,7 @@ export function useWordCollection(): WordCollectionResult {
   }, [])
 
   const deleteWord = useCallback(async (id: string) => {
-    const existing = words.find(word => word.id === id)
-    const deletedAt = Math.max(Date.now(), existing?.updatedAt ?? 0)
-    if (existing)
-      queueDeletedWord(existing.text, deletedAt)
-    await wordStore.delete(id)
+    const deletion = await wordStore.delete(id, queueDeletedWord)
     analytics.wordDeleted()
     setWords(prev => prev.filter(w => w.id !== id))
     setExpandedIds((prev) => {
@@ -180,45 +185,12 @@ export function useWordCollection(): WordCollectionResult {
       return next
     })
     markLocalChange()
-    return deletedAt
-  }, [words, markLocalChange])
-
-  const restoreWord = useCallback(async (word: Word, deletedAt: number) => {
-    const restored = { ...word, updatedAt: Math.max(Date.now(), deletedAt + 1) }
-    await wordStore.add(restored)
-    markLocalChange()
+    return deletion
   }, [markLocalChange])
 
-  const correctWord = useCallback(async (id: string, correctedText: string) => {
-    analytics.wordCorrected()
-    // Update the word text and re-lookup definition
-    await wordStore.update(id, { text: correctedText, definitionStatus: 'pending', definitions: [] })
-    setWords(prev =>
-      prev.map(w =>
-        w.id === id
-          ? { ...w, text: correctedText, definitionStatus: 'pending' as const, definitions: [] }
-          : w,
-      ),
-    )
-    markLocalChange()
-
-    const result = await lookupWord(correctedText)
-    const updates = {
-      definitions: result.meanings,
-      pronunciation: result.pronunciation,
-      pronunciationAudio: result.pronunciationAudio,
-      definitionStatus: result.status,
-      sourceUrl: result.sourceUrl,
-      ...(result.examples?.length ? { examples: result.examples } : {}),
-    }
-    await wordStore.update(id, updates)
-    setWords(prev =>
-      prev.map(w =>
-        w.id === id
-          ? { ...w, ...updates, updatedAt: Date.now() }
-          : w,
-      ),
-    )
+  const restoreWord = useCallback(async (word: Word, { deletedAt, hadDuplicate }: { deletedAt: number, hadDuplicate: boolean }) => {
+    const restored = { ...word, updatedAt: Math.max(Date.now(), deletedAt + 1) }
+    await wordStore.add(restored, { restoreLegacyDuplicate: hadDuplicate })
     markLocalChange()
   }, [markLocalChange])
 
@@ -238,7 +210,6 @@ export function useWordCollection(): WordCollectionResult {
     addWord,
     deleteWord,
     restoreWord,
-    correctWord,
     toggleExpanded,
     expandedIds,
     isLoading,

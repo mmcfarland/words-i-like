@@ -14,6 +14,10 @@ vi.mock('./services/dictionary', () => ({
   }),
 }))
 
+vi.mock('./services/spellcheck', () => ({
+  getSuggestions: vi.fn().mockResolvedValue(['hello']),
+}))
+
 describe('app', () => {
   beforeEach(async () => {
     window.history.replaceState({}, '', '/')
@@ -23,6 +27,31 @@ describe('app', () => {
     await db.words.clear()
     await db.lists.clear()
     await db.wordLists.clear()
+  })
+
+  it.each([false, true])('uses the saved word path for a spelling suggestion (already saved: %s)', async (alreadySaved) => {
+    const base = { definitions: [], createdAt: 1, updatedAt: 1 }
+    await db.lists.add({ id: 'list-1', name: 'Favorites', createdAt: 1, updatedAt: 1 })
+    await db.words.add({ ...base, id: 'typo', text: 'helo', definitionStatus: 'not_found' })
+    await db.wordLists.add({ wordId: 'typo', listId: 'list-1' })
+    if (alreadySaved)
+      await db.words.add({ ...base, id: 'saved', text: 'hello', definitionStatus: 'found' })
+
+    render(<App initialListId="list-1" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'hello' }))
+
+    await screen.findByRole('heading', { name: 'hello' })
+    const expectedId = alreadySaved ? 'saved' : 'typo'
+    expect(await db.words.where('text').equals('hello').primaryKeys()).toEqual([expectedId])
+    expect(await db.wordLists.get([expectedId, 'list-1'])).toBeDefined()
+    if (alreadySaved) {
+      expect(await screen.findByText('"hello" is already in your collection')).toBeVisible()
+      expect(await db.words.get('typo')).toMatchObject({ text: 'helo' })
+      expect(lookupWord).not.toHaveBeenCalled()
+    }
+    else {
+      expect(lookupWord).toHaveBeenCalledExactlyOnceWith('hello')
+    }
   })
 
   it('renders the word input after loading', async () => {
@@ -69,7 +98,7 @@ describe('app', () => {
     expect(screen.queryByText('Start by typing a word you like')).not.toBeInTheDocument()
   })
 
-  it('reads list route and adds new words directly to that list', async () => {
+  it.each([false, true])('adds a typed word to the current list (already saved: %s)', async (alreadySaved) => {
     const now = Date.now()
     await db.lists.add({
       id: 'list-1',
@@ -77,6 +106,16 @@ describe('app', () => {
       createdAt: now,
       updatedAt: now,
     })
+    if (alreadySaved) {
+      await db.words.add({
+        id: 'saved',
+        text: 'ephemeral',
+        definitions: [],
+        definitionStatus: 'found',
+        createdAt: now,
+        updatedAt: now,
+      })
+    }
     window.history.replaceState({}, '', '/lists/list-1')
 
     render(<App initialListId="list-1" />)
@@ -85,13 +124,20 @@ describe('app', () => {
     })
 
     const input = screen.getByLabelText('Enter a word')
-    fireEvent.change(input, { target: { value: 'ephemeral' } })
+    fireEvent.change(input, { target: { value: ' Ephemeral ' } })
     fireEvent.submit(input.closest('form')!)
 
     await waitFor(async () => {
       const assignments = await db.wordLists.where('listId').equals('list-1').count()
       expect(assignments).toBe(1)
     })
+    const saved = await db.words.toArray()
+    expect(saved).toEqual([expect.objectContaining({ text: 'ephemeral' })])
+    if (alreadySaved) {
+      expect(saved[0].id).toBe('saved')
+      expect(lookupWord).not.toHaveBeenCalled()
+      expect(await screen.findByText('"ephemeral" is already in your collection')).toBeVisible()
+    }
   })
 
   it('shows login tooltip again after 10 words when signed out', async () => {
@@ -136,7 +182,7 @@ describe('app', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       await act(async () => {
         fireEvent.click(deleteButton)
-        expect(await db.words.get('word-1')).toBeUndefined()
+        expect(await db.transaction('r', db.words, () => db.words.get('word-1'))).toBeUndefined()
       })
       const undo = screen.getByRole('button', { name: 'Undo' })
 
